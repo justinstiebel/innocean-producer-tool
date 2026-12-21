@@ -10,13 +10,22 @@ import type { FileKind, JobRole } from "@/lib/database.types";
 // Every action checks the signed-in person again; the database rules
 // decide what they may change.
 
-export type FormState = { error?: string; ok?: string };
+export type FormState = { error?: string; ok?: string; values?: Record<string, string> };
+
+// What was typed, so a form that comes back with an error keeps it.
+function typed(form: FormData): Record<string, string> {
+  const out: Record<string, string> = {};
+  form.forEach((v, k) => {
+    if (typeof v === "string" && !k.startsWith("$")) out[k] = v;
+  });
+  return out;
+}
 
 const uuid = z.string().uuid();
 
 function dbError(message: string): string {
   if (/row-level security|permission denied/i.test(message)) return "You don't have permission to do that on this job.";
-  if (/duplicate key.*job_number/i.test(message)) return "Another job already uses that job number.";
+  if (/duplicate key.*job_number/i.test(message)) return "There’s already a job with that number. Open it from the job list.";
   if (/at least one producer/i.test(message)) return "A job needs at least one producer.";
   return message;
 }
@@ -24,14 +33,14 @@ function dbError(message: string): string {
 export async function createJob(_prev: FormState, form: FormData): Promise<FormState> {
   const { supabase, profile } = await requireUser();
   const parsed = readJobForm(form);
-  if (!parsed.success) return { error: firstError(parsed.error) };
+  if (!parsed.success) return { error: firstError(parsed.error), values: typed(form) };
 
   const { data, error } = await supabase
     .from("jobs")
     .insert({ ...parsed.data, created_by: profile.id })
     .select("id")
     .single();
-  if (error) return { error: dbError(error.message) };
+  if (error) return { error: dbError(error.message), values: typed(form) };
 
   revalidatePath("/jobs");
   redirect(`/jobs/${data.id}`);
@@ -42,10 +51,10 @@ export async function updateJob(_prev: FormState, form: FormData): Promise<FormS
   const id = uuid.safeParse(form.get("id"));
   if (!id.success) return { error: "Unknown job." };
   const parsed = readJobForm(form);
-  if (!parsed.success) return { error: firstError(parsed.error) };
+  if (!parsed.success) return { error: firstError(parsed.error), values: typed(form) };
 
   const { data, error } = await supabase.from("jobs").update(parsed.data).eq("id", id.data).select("id");
-  if (error) return { error: dbError(error.message) };
+  if (error) return { error: dbError(error.message), values: typed(form) };
   if (!data?.length) return { error: "You don't have permission to edit this job." };
 
   revalidatePath(`/jobs/${id.data}`);

@@ -123,9 +123,25 @@ export function parseAmount(input: string): number | null {
   return Math.round(Number(normalised) * 100) / 100;
 }
 
+// Job numbers come from Account and are the job's key everywhere,
+// e.g. KSKBPE26-501 or HMEAVA26-0305: letters, two-digit year, dash, number.
+export const JOB_NUMBER_PATTERN = /^[A-Z]{2,10}\d{2}-\d{3,5}$/;
+
+export function normaliseJobNumber(input: string): string {
+  return input.replace(/\s+/g, "").toUpperCase();
+}
+
 export const jobSchema = z.object({
   title: z.string().trim().min(1, "Give the job a title.").max(200),
-  job_number: optionalText(60),
+  job_number: z
+    .string({ error: "Enter the job number from Account." })
+    .transform(normaliseJobNumber)
+    .pipe(
+      z
+        .string()
+        .min(1, "Enter the job number from Account.")
+        .regex(JOB_NUMBER_PATTERN, "Use the job number as Account issues it, like KSKBPE26-501."),
+    ),
   client: optionalText(120),
   brand: optionalText(120),
   campaign: optionalText(120),
@@ -163,7 +179,7 @@ export function readJobForm(form: FormData) {
   };
   return jobSchema.safeParse({
     title: get("title") ?? "",
-    job_number: get("job_number"),
+    job_number: get("job_number") ?? "",
     client: get("client"),
     brand: get("brand"),
     campaign: get("campaign"),

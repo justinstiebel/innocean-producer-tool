@@ -63,12 +63,12 @@ describe("job form", () => {
   };
 
   it("accepts a minimal job and fills defaults", () => {
-    const r = readJobForm(form({ title: "  Launch film " }));
+    const r = readJobForm(form({ title: "  Launch film ", job_number: " kskbpe26-501 " }));
     expect(r.success).toBe(true);
     if (!r.success) return;
     expect(r.data).toMatchObject({
       title: "Launch film",
-      job_number: null,
+      job_number: "KSKBPE26-501",
       client: null,
       status: "briefing",
       bidding_mode: "triple",
@@ -78,16 +78,27 @@ describe("job form", () => {
   });
 
   it("reads the budget and currency", () => {
-    const r = readJobForm(form({ title: "x", budget_target_net: "111.900", currency: "eur" }));
+    const r = readJobForm(form({ title: "x", job_number: "KSKBPE26-501", budget_target_net: "111.900", currency: "eur" }));
     expect(r.success && r.data.budget_target_net).toBe(111900);
     expect(r.success && r.data.currency).toBe("EUR");
   });
 
   it("refuses a missing title, a bad budget and an unknown status", () => {
-    expect(readJobForm(form({ title: "  " })).success).toBe(false);
-    const bad = readJobForm(form({ title: "x", budget_target_net: "lots" }));
+    const ok = { job_number: "KSKBPE26-501" };
+    expect(readJobForm(form({ ...ok, title: "  " })).success).toBe(false);
+    const bad = readJobForm(form({ ...ok, title: "x", budget_target_net: "lots" }));
     expect(bad.success).toBe(false);
-    expect(readJobForm(form({ title: "x", status: "cancelled" })).success).toBe(false);
+    expect(readJobForm(form({ ...ok, title: "x", status: "cancelled" })).success).toBe(false);
+  });
+
+  it("requires Account's job number in its format", () => {
+    expect(readJobForm(form({ title: "x" })).success).toBe(false);
+    for (const good of ["KSKBPE26-501", "HMEAVA26-0305", "kskbpe26 - 501"]) {
+      expect(readJobForm(form({ title: "x", job_number: good })).success, good).toBe(true);
+    }
+    for (const bad of ["501", "KSKBPE-501", "KSKBPE26501", "KSKBPE26-5", "K26-501"]) {
+      expect(readJobForm(form({ title: "x", job_number: bad })).success, bad).toBe(false);
+    }
   });
 });
 

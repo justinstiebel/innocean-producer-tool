@@ -67,6 +67,11 @@ select pg_temp.check((select role = 'producer' from public.job_members where job
 insert into public.job_members (job_id, user_id, role) values
   ('11111111-1111-1111-1111-111111111111', '00000000-0000-0000-0000-0000000000c1', 'account'),
   ('11111111-1111-1111-1111-111111111111', '00000000-0000-0000-0000-0000000000d1', 'creative');
+select pg_temp.refused($$insert into public.jobs (title) values ('No number')$$, 'a job needs a job number');
+select pg_temp.refused($$insert into public.jobs (job_number, title) values ('kskbpe26 501', 'Bad number')$$, 'job numbers must be in Account''s format');
+select pg_temp.refused($$insert into public.jobs (job_number, title) values ('HMEAVA27-0001', 'Duplicate')$$, 'job numbers are unique');
+insert into public.jobs (job_number, title) values ('KSKBPE26-501', 'Format check');
+select pg_temp.check(true, 'Account''s format is accepted');
 select pg_temp.check((select count(*) = 3 from public.job_members where job_id = '11111111-1111-1111-1111-111111111111'), 'producer adds team members');
 
 update public.jobs set status = 'bidding' where id = '11111111-1111-1111-1111-111111111111';
@@ -118,19 +123,19 @@ select pg_temp.check((select count(*) = 0 from public.audit_log), 'outsider sees
 select pg_temp.check((select count(*) = 0 from storage.objects), 'outsider sees no stored files');
 select pg_temp.refused($$insert into storage.objects (bucket_id, name) values ('job-files', '11111111-1111-1111-1111-111111111111/evil.pdf')$$, 'outsider cannot store files in the job');
 select pg_temp.refused($$insert into storage.objects (bucket_id, name) values ('job-files', 'not-a-uuid/evil.pdf')$$, 'odd storage paths are refused');
-select pg_temp.refused($$insert into public.jobs (title, created_by) values ('Spoof', '00000000-0000-0000-0000-0000000000b1')$$, 'cannot create a job in someone else''s name');
+select pg_temp.refused($$insert into public.jobs (job_number, title, created_by) values ('KSKBPE26-999', 'Spoof', '00000000-0000-0000-0000-0000000000b1')$$, 'cannot create a job in someone else''s name');
 reset role;
 
 -- Admin (Head of Production) ----------------------------------------------------
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
 set role authenticated;
-select pg_temp.check((select count(*) = 1 from public.jobs), 'admin sees every job');
+select pg_temp.check((select count(*) = 2 from public.jobs), 'admin sees every job');
 select pg_temp.check((select count(*) >= 5 from public.audit_log where job_id = '11111111-1111-1111-1111-111111111111'), 'audit trail records job, team and files');
 select pg_temp.check((select details ? 'status' and details -> 'status' ->> 'to' = 'bidding'
   from public.audit_log where entity = 'jobs' and action = 'update' limit 1), 'audit keeps only changed fields');
-select pg_temp.check((select actor = '00000000-0000-0000-0000-0000000000b1' from public.audit_log where entity = 'jobs' and action = 'insert'), 'audit records who did it');
+select pg_temp.check((select actor = '00000000-0000-0000-0000-0000000000b1' from public.audit_log where entity = 'jobs' and action = 'insert' and entity_id = '11111111-1111-1111-1111-111111111111'), 'audit records who did it');
 delete from public.jobs where id = '11111111-1111-1111-1111-111111111111';
-select pg_temp.check((select count(*) = 0 from public.jobs), 'admin can delete a job');
+select pg_temp.check((select count(*) = 1 from public.jobs), 'admin can delete a job');
 reset role;
 
 select pg_temp.check((select count(*) > 0 from public.audit_log where entity = 'jobs' and action = 'delete'), 'deletion stays in the audit trail');

@@ -18,6 +18,8 @@ const SECRET = process.env.SUPABASE_SECRET_KEY;
 if (!SECRET) throw new Error("Set SUPABASE_SECRET_KEY (from `npx supabase status`).");
 
 const run = Date.now().toString(36);
+// Account's format, unique per run, typed lower-case to check it's normalised.
+const jobNumber = `KSKBPE26-${String(Date.now() % 100000).padStart(5, "0")}`;
 const who = (name) => `${name}.${run}@innocean.eu`;
 const users = {
   producer: who("producer"),
@@ -110,7 +112,7 @@ ok("producer signs in by email link");
 
 await p.click("text=New job");
 await p.fill('input[name="title"]', "TUCSON launch film");
-await p.fill('input[name="job_number"]', `HMEAVA27-${run}`);
+await p.fill('input[name="job_number"]', jobNumber.toLowerCase());
 await p.fill('input[name="client"]', "Hyundai Motor Europe");
 await p.fill('input[name="campaign"]', "TUCSON");
 await p.fill('input[name="budget_target_net"]', "250.000");
@@ -119,7 +121,22 @@ await p.click("text=Create job");
 await p.waitForURL(/\/jobs\/[0-9a-f-]{36}$/);
 const jobUrl = p.url();
 await p.waitForSelector("text=€250,000");
+await p.waitForSelector(`text=${jobNumber}`);
 ok("producer creates a job (German-style budget read as 250,000)");
+{
+  // The same Account number can't open a second job; a wrong format is caught.
+  await p.goto(`${APP}/jobs/new`);
+  await p.fill('input[name="job_number"]', jobNumber);
+  await p.fill('input[name="title"]', "Duplicate");
+  await p.click("text=Create job");
+  await p.waitForSelector("text=already a job with that number");
+  assert.equal(await p.inputValue('input[name="title"]'), "Duplicate", "typed values survive an error");
+  await p.fill('input[name="job_number"]', "KSKBPE-501");
+  await p.click("text=Create job");
+  await p.waitForSelector("text=like KSKBPE26-501");
+  await p.goto(jobUrl);
+  ok("job numbers are unique and in Account's format; an error keeps what was typed");
+}
 await p.waitForSelector(".next-step >> text=Add the team");
 ok("a new job points to the next step: add the team");
 

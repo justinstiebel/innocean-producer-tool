@@ -8,7 +8,7 @@ import { matchesQuery } from "@/lib/domain";
 
 const noop = () => () => {};
 
-export type MenuJob = { id: string; title: string; job_number: string | null; client: string | null };
+export type MenuJob = { id: string; title: string; job_number: string; client: string | null };
 
 type Item = {
   id: string;

@@ -35,7 +35,7 @@ export type ProfileRow = {
 
 export type JobRow = {
   id: string;
-  job_number: string | null;
+  job_number: string;
   title: string;
   client: string | null;
   brand: string | null;
@@ -88,7 +88,7 @@ export type Database = {
       profiles: Table<ProfileRow, { id: string; email: string; full_name?: string | null }, { full_name?: string | null }>;
       jobs: Table<
         JobRow,
-        Partial<Omit<JobRow, "title">> & { title: string }
+        Partial<Omit<JobRow, "title" | "job_number">> & { title: string; job_number: string }
       >;
       job_members: Table<JobMemberRow, { job_id: string; user_id: string; role: JobRole; added_by?: string | null }>;
       job_files: Table<
