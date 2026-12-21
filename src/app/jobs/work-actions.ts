@@ -78,6 +78,7 @@ export async function saveBrief(_prev: FormState, form: FormData): Promise<FormS
 const bidSchema = z.object({
   vendor: z.string().trim().min(1, "Name the production company.").max(120, "Keep the company name under 120 characters."),
   director: optional(120),
+  executive_producer: optional(120),
   status: z.enum(BID_STATUSES as [BidStatus, ...BidStatus[]]).default("received"),
   currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Use a three-letter currency like EUR.").default("EUR"),
   received_on: z
@@ -93,6 +94,7 @@ function readBid(form: FormData) {
   return bidSchema.safeParse({
     vendor: str(form, "vendor"),
     director: str(form, "director"),
+    executive_producer: str(form, "executive_producer"),
     status: str(form, "status") || undefined,
     currency: str(form, "currency") || undefined,
     received_on: str(form, "received_on"),
@@ -170,8 +172,7 @@ export async function updateBid(_prev: FormState, form: FormData): Promise<FormS
     if (ins.error) return { error: dbError(ins.error.message, ctx), values: typed(form) };
   }
 
-  revalidatePath(`/jobs/${jobId.data}/bids`);
-  revalidatePath(`/jobs/${jobId.data}/bids/${bidId.data}`);
+  revalidatePath(`/jobs/${jobId.data}`, "layout");
   return { ok: "Bid saved." };
 }
 
@@ -207,8 +208,28 @@ export async function addAgencyCost(_prev: FormState, form: FormData): Promise<F
   const { error } = await supabase.from("agency_costs").insert({ job_id: jobId.data, label, amount_net: value });
   if (error) return { error: dbError(error.message, { action: "addAgencyCost", user: profile.id }), values: typed(form) };
 
-  revalidatePath(`/jobs/${jobId.data}/bids`);
+  revalidatePath(`/jobs/${jobId.data}`, "layout");
   return { ok: "Added." };
+}
+
+// Edited in place on the bottom line: one row at a time, saved as you leave the field.
+export async function updateAgencyCost(_prev: FormState, form: FormData): Promise<FormState> {
+  const { supabase, profile, limited } = await signedInWriter();
+  if (limited) return { error: TOO_FAST };
+  const jobId = uuid.safeParse(str(form, "job_id"));
+  const id = uuid.safeParse(str(form, "id"));
+  if (!jobId.success || !id.success) return { error: "Unknown cost." };
+  const label = (str(form, "label") ?? "").trim();
+  if (!label) return { error: "Say what the cost is for." };
+  if (label.length > 200) return { error: "Keep the description under 200 characters." };
+  const { value, error: amountError } = money(str(form, "amount"), "Amount");
+  if (amountError || value == null) return { error: amountError ?? "Enter the amount." };
+
+  const { data, error } = await supabase.from("agency_costs").update({ label, amount_net: value }).eq("id", id.data).select("id");
+  if (error) return { error: dbError(error.message, { action: "updateAgencyCost", user: profile.id }) };
+  if (!data?.length) return { error: "You don't have permission to change this cost." };
+  revalidatePath(`/jobs/${jobId.data}`, "layout");
+  return { ok: "Saved." };
 }
 
 export async function deleteAgencyCost(form: FormData): Promise<void> {
@@ -218,6 +239,6 @@ export async function deleteAgencyCost(form: FormData): Promise<void> {
   if (limited || !jobId.success || !id.success) redirect("/jobs");
   const { error } = await supabase.from("agency_costs").delete().eq("id", id.data);
   if (error) dbError(error.message, { action: "deleteAgencyCost", user: profile.id });
-  revalidatePath(`/jobs/${jobId.data}/bids`);
+  revalidatePath(`/jobs/${jobId.data}`, "layout");
   redirect(`/jobs/${jobId.data}/bids#bottom-line`);
 }

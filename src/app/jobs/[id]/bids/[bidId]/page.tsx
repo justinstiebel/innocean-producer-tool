@@ -70,11 +70,7 @@ export default async function BidPage({
           id="bid"
           icon={ReceiptText}
           title="Bid"
-          description={
-            files.length
-              ? "Enter the figures from the vendor’s bid. Link the bid file so anyone can check the source."
-              : "Enter the figures from the vendor’s bid. Upload the bid file on the job page (type Bid) to link it here."
-          }
+          description="Enter the figures from the vendor’s bid, and upload the bid itself so anyone can check the source."
         >
           <div className="section-body padded">
             <BidEditForm bid={bid} lines={lines} files={files} readOnly={!editable} />
