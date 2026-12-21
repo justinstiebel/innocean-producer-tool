@@ -1,4 +1,5 @@
 import { JobFlow } from "@/components/JobFlow";
+import { JobAssistantSection } from "@/components/JobAssistantSection";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -259,6 +260,8 @@ export default async function JobPage({
       </div>
 
       <JobFlow jobId={job.id} status={job.status} editable={editable} />
+
+      {editable && <JobAssistantSection supabase={supabase} jobId={job.id} profile={profile} editable={editable} />}
 
       {error && ERRORS[error] && <p className="notice error" role="alert">{ERRORS[error]}</p>}
 

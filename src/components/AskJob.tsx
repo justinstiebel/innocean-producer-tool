@@ -1,0 +1,143 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { ArrowUp, MessageSquareText, Sparkles, X } from "lucide-react";
+
+type Turn = { role: "user" | "assistant"; content: string };
+
+const STARTERS = [
+  "What could go wrong in the next two weeks?",
+  "Where are the bids furthest apart, and why?",
+  "Is the shoot plan safe if it rains?",
+  "Draft a note to the production company with our open questions.",
+];
+
+// "Ask this job": a panel that answers from the job's own file, streamed.
+// The conversation lives only in this tab.
+export function AskJob({ jobId, jobTitle }: { jobId: string; jobTitle: string }) {
+  const [open, setOpen] = useState(false);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  useEffect(() => {
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+  }, [turns]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  async function ask(question: string) {
+    const q = question.trim();
+    if (!q || busy) return;
+    const next: Turn[] = [...turns, { role: "user", content: q }];
+    setTurns([...next, { role: "assistant", content: "" }]);
+    setInput("");
+    setBusy(true);
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    try {
+      const res = await fetch(`/jobs/${jobId}/assistant`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: next }),
+        signal: ctrl.signal,
+      });
+      if (!res.ok || !res.body) {
+        const text = (await res.text().catch(() => "")) || "The assistant didn't answer. Try again.";
+        setTurns([...next, { role: "assistant", content: text }]);
+        return;
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let answer = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        answer += decoder.decode(value, { stream: true });
+        setTurns([...next, { role: "assistant", content: answer }]);
+      }
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") setTurns([...next, { role: "assistant", content: "The connection dropped. Try again." }]);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <button type="button" className="ask-fab no-print" onClick={() => setOpen(true)} aria-expanded={open} aria-controls="ask-panel">
+        <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
+        <span>Ask this job</span>
+      </button>
+      {open && <div className="ask-scrim no-print" onClick={() => setOpen(false)} aria-hidden="true" />}
+      <aside id="ask-panel" className={`ask-panel no-print${open ? " open" : ""}`} aria-label="Ask this job" hidden={!open}>
+        <header className="ask-head">
+          <div>
+            <strong>Ask this job</strong>
+            <span className="faint small">{jobTitle} · answers from the job’s own file</span>
+          </div>
+          <button type="button" className="quiet icon-only" onClick={() => setOpen(false)} aria-label="Close">
+            <X size={16} aria-hidden="true" />
+          </button>
+        </header>
+        <div className="ask-list" ref={listRef} aria-live="polite">
+          {turns.length === 0 ? (
+            <div className="ask-empty">
+              <MessageSquareText size={20} aria-hidden="true" />
+              <p>Producer, cost controller and production architect in one. Ask about the briefs, bids, treatments, timing or buyouts, or ask for a draft.</p>
+              <div className="ask-starters">
+                {STARTERS.map((s) => (
+                  <button key={s} type="button" className="chip" onClick={() => ask(s)}>{s}</button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            turns.map((t, i) => (
+              <div key={i} className={`ask-turn ${t.role}`}>
+                {t.content || <span className="typing" aria-label="Writing"><i /><i /><i /></span>}
+              </div>
+            ))
+          )}
+        </div>
+        <form
+          className="ask-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            ask(input);
+          }}
+        >
+          <textarea
+            ref={inputRef}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                ask(input);
+              }
+            }}
+            rows={1}
+            maxLength={4000}
+            placeholder="Ask about this job…"
+            aria-label="Your question"
+          />
+          <button type="submit" className="cta-round" disabled={busy || !input.trim()} aria-label="Send">
+            <ArrowUp size={16} strokeWidth={2.25} aria-hidden="true" />
+          </button>
+        </form>
+      </aside>
+    </>
+  );
+}

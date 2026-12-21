@@ -170,11 +170,12 @@ ok("producer adds an account person");
 
 {
   const sel = 'li.person:has-text("Anna Account") select[name="role"]';
-  const posted = () => p.waitForResponse((r) => r.request().method() === "POST");
-  await Promise.all([posted(), p.selectOption(sel, "viewer")]);
+  // Wait for the role change itself, not the assistant's background read.
+  const posted = (role) => p.waitForResponse((r) => r.request().method() === "POST" && (r.request().postData() ?? "").includes(role));
+  await Promise.all([posted("viewer"), p.selectOption(sel, "viewer")]);
   await p.reload();
   assert.equal(await p.locator(sel).inputValue(), "viewer");
-  await Promise.all([posted(), p.selectOption(sel, "account")]);
+  await Promise.all([posted("account"), p.selectOption(sel, "account")]);
   await p.reload();
   assert.equal(await p.locator(sel).inputValue(), "account");
   ok("changing a role saves straight away");
@@ -235,6 +236,32 @@ await p.reload();
 await p.waitForSelector('.flow-steps li[aria-current="step"] >> text=Triple bid');
 await shot(p, "03-job-producer");
 ok("details and activity are folded; status change, upload and teammate are logged");
+
+// The producer's read: fixed checks always; the assistant's read when AI is on.
+await p.waitForSelector("section.assistant >> text=Producer’s read");
+await p.waitForSelector("section.assistant .check-item");
+{
+  const first = p.locator("section.assistant .check-item strong").first();
+  const title = await first.textContent();
+  await p.click(`section.assistant button[aria-label="Not now: ${title}"]`);
+  await p.waitForSelector(`section.assistant button[aria-label="Not now: ${title}"]`, { state: "detached" });
+}
+await p.click('.level-switch button:has-text("Everything")');
+await p.waitForSelector('.level-switch button.on:has-text("Everything")');
+if (process.env.AI_FAKE === "1") {
+  await p.waitForSelector("text=Test read: the job is moving", { timeout: 20000 });
+  await p.click(".ask-fab");
+  await p.waitForSelector("#ask-panel:not([hidden])");
+  await p.fill('#ask-panel textarea', "What is left to do?");
+  await p.keyboard.press("Enter");
+  await p.waitForSelector("#ask-panel .ask-turn.assistant >> text=Test answer about");
+  await shot(p, "03b-ask-job");
+  await p.keyboard.press("Escape");
+}
+await p.click('.level-switch button:has-text("Next two weeks")');
+await p.waitForSelector('.level-switch button.on:has-text("Next two weeks")');
+await shot(p, "03a-producers-read");
+ok("producer's read shows checks, dismisses a point, and honours the noise level");
 
 // ⌘K / Ctrl K quick actions.
 {
@@ -383,8 +410,10 @@ let northUrl;
   await p.waitForSelector("h1 >> text=North Films");
   await p.waitForSelector(".file-chip >> text=North treatment.pdf");
   // No API key locally: the manual route is offered instead of AI.
-  await p.waitForSelector("text=Write a short, neutral one below");
-  assert.equal(await p.locator('button:has-text("Summarise with AI")').count(), 0);
+  if (process.env.AI_FAKE !== "1") {
+    await p.waitForSelector("text=Write a short, neutral one below");
+    assert.equal(await p.locator('button:has-text("Summarise with AI")').count(), 0);
+  }
   await p.click('summary:has-text("Write the summary")');
   await p.fill('input[name="logline"]', "A family drives to the coast at dawn, told in one take.");
   await p.fill('textarea[name="approach"]', "Handheld, natural light, real family cast.");
@@ -487,6 +516,13 @@ let northUrl;
   await p.waitForSelector("text=They come from the bids");
   assert.equal(await p.locator("#add").count(), 0);
   await p.goto(northUrl);
+  if (process.env.AI_FAKE === "1") {
+    // The assistant read the bid on upload and proposed its test line.
+    await p.waitForSelector('#buyouts button[aria-label="Not a buyout: Main track"]');
+    await p.click('#buyouts button[aria-label="Not a buyout: Main track"]');
+    await p.waitForSelector('#buyouts button[aria-label="Not a buyout: Main track"]', { state: "detached" });
+    ok("the assistant reads a new bid and proposes its buyout lines");
+  }
   await p.click('#buyouts summary:has-text("Flag a line yourself")');
   await p.fill('#flag-line input[name="line"]', "Talent usage, 12 months TV and online, DE/AT");
   await p.fill('#flag-line input[name="name"]', "Lead actress");
@@ -498,7 +534,7 @@ let northUrl;
   await p.reload();
   await p.waitForSelector("#buyouts >> text=2 to check");
   await p.click('#buyouts button[aria-label="Not a buyout: Catering"]');
-  await p.waitForSelector("#buyouts >> text=1 line marked as not a buyout.");
+  await p.waitForSelector(`#buyouts >> text=${process.env.AI_FAKE === "1" ? 2 : 1} lines marked as not a buyout.`.replace("1 lines", "1 line"));
   await p.goto(`${jobUrl}/bids`);
   await p.waitForSelector(".bid-row >> text=1 buyout line to check");
   await p.goto(`${jobUrl}/buyouts`);
@@ -552,6 +588,13 @@ assert.ok(await a.locator('input[name="title"]').isDisabled());
 assert.equal(await a.locator('button:has-text("Remove")').count(), 0);
 await shot(a, "04-job-account");
 ok("account person sees the job read-only, no upload, no team changes");
+assert.equal(await a.locator("section.assistant").count(), 0);
+assert.equal(await a.locator(".ask-fab").count(), 0);
+{
+  const r = await account.context.request.post(`${jobUrl}/assistant`, { data: { messages: [{ role: "user", content: "Costs?" }] }, headers: { origin: APP } });
+  assert.ok([404, 503].includes(r.status()), `account got ${r.status()} from the assistant`);
+}
+ok("account person sees no assistant and cannot ask it");
 
 {
   await a.goto(`${jobUrl}/bids`);

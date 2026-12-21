@@ -49,6 +49,7 @@ export type ProfileRow = {
   full_name: string | null;
   is_admin: boolean;
   is_head: boolean;
+  ai_level: "all" | "important" | "quiet";
   created_at: string;
 };
 
@@ -170,6 +171,30 @@ export type JobAiStatusRow = {
   generated_by: string | null;
 };
 
+export type JobStateRow = {
+  job_id: string;
+  health: "on_track" | "attention" | "stuck";
+  summary: string;
+  items: unknown;
+  generated_at: string;
+  generated_by: string | null;
+};
+
+export type AiDismissalRow = { user_id: string; job_id: string; fingerprint: string; created_at: string };
+
+export type AiCallRow = {
+  id: number;
+  user_id: string | null;
+  job_id: string | null;
+  task: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cost_usd: number;
+  created_at: string;
+};
+
 export type PersonRow = {
   id: string;
   email: string;
@@ -284,7 +309,7 @@ export type AgencyCostRow = {
 export type Database = {
   public: {
     Tables: {
-      profiles: Table<ProfileRow, { id: string; email: string; full_name?: string | null }, { full_name?: string | null }>;
+      profiles: Table<ProfileRow, { id: string; email: string; full_name?: string | null }, { full_name?: string | null; ai_level?: ProfileRow["ai_level"] }>;
       jobs: Table<
         JobRow,
         Partial<Omit<JobRow, "title" | "job_number">> & { title: string; job_number: string }
@@ -338,6 +363,17 @@ export type Database = {
           source?: string | null;
         }
       >;
+      job_state: Table<
+        JobStateRow,
+        { job_id: string; health: JobStateRow["health"]; summary: string; items: unknown; generated_at?: string; generated_by: string },
+        { health?: JobStateRow["health"]; summary?: string; items?: unknown; generated_at?: string; generated_by?: string }
+      >;
+      ai_dismissals: Table<AiDismissalRow, { job_id: string; fingerprint: string; user_id?: string }, never>;
+      ai_calls: Table<
+        AiCallRow,
+        { user_id: string; job_id: string | null; task: string; model: string; input_tokens: number; output_tokens: number; cache_read_tokens: number; cost_usd: number },
+        never
+      >;
       job_ai_status: Table<
         JobAiStatusRow,
         { job_id: string; summary: string; generated_at?: string; generated_by?: string },
@@ -369,6 +405,7 @@ export type Database = {
       can_upload_kind: { Args: { p_job_id: string; p_kind: FileKind }; Returns: boolean };
       job_has_members: { Args: { p_job_id: string }; Returns: boolean };
       can_see_costs: { Args: { p_job_id: string }; Returns: boolean };
+      can_read_job: { Args: { p_job_id: string }; Returns: boolean };
       can_manage_people: { Args: Record<string, never>; Returns: boolean };
       admin_set_admin: { Args: { p_user: string; p_admin: boolean }; Returns: undefined };
       admin_set_access: { Args: { p_user: string; p_access: "regular" | "head" | "admin" }; Returns: undefined };
