@@ -48,6 +48,7 @@ export const COST_APPROVAL_LABELS: Record<CostApproval, string> = {
 
 export const FILE_KIND_LABELS: Record<FileKind, string> = {
   creative_brief: "Creative brief",
+  client_brief: "Client brief",
   script: "Script",
   production_brief: "Production brief",
   treatment: "Treatment",
@@ -91,6 +92,7 @@ export function canAddBrief(v: Viewer, kind: "client_brief" | "creative_brief" |
 export function uploadableKinds(v: Viewer): FileKind[] {
   if (canEditJob(v)) return FILE_KINDS;
   if (v.role === "creative") return ["creative_brief", "script"];
+  if (v.role === "account") return ["client_brief"];
   return [];
 }
 
@@ -487,7 +489,7 @@ export function initials(p: { full_name: string | null; email: string } | null |
 
 // File kinds grouped by the stage of the job they belong to.
 export const FILE_STAGES: { key: string; title: string; hint: string; kinds: FileKind[] }[] = [
-  { key: "briefing", title: "Briefing", hint: "Creative brief, scripts, production brief", kinds: ["creative_brief", "script", "production_brief"] },
+  { key: "briefing", title: "Briefing", hint: "Creative brief, scripts, production brief", kinds: ["creative_brief", "client_brief", "script", "production_brief"] },
   { key: "bidding", title: "Bids and treatments", hint: "What vendors send back", kinds: ["bid", "treatment"] },
   { key: "production", title: "Production", hint: "Timings, contracts and everything else", kinds: ["timing", "contract", "other"] },
 ];
@@ -509,7 +511,7 @@ export function nextStep(input: {
   const brief = (k: "creative_brief" | "production_brief") => (input.briefs ?? []).includes(k);
   const base = `/jobs/${input.jobId}`;
   if (input.teamSize < 2)
-    return { text: "Bring in account and creatives so everyone works from the same job.", action: "Add the team", href: `${base}#team` };
+    return { text: "Bring in account and creatives so everyone works from the same job.", action: "Add the team", href: `${base}/team` };
   if (!has(["creative_brief", "script"]) && !brief("creative_brief"))
     return { text: "Start with the agency's creative brief or script.", action: "Add the brief", href: `${base}/briefs` };
   if (!has(["production_brief"]) && !brief("production_brief"))

@@ -139,6 +139,8 @@ ok("producer creates a job (German-style budget read as 250,000)");
 }
 await p.waitForSelector(".next-step >> text=Add the team");
 ok("a new job points to the next step: add the team");
+await p.click('.next-step a:has-text("Add the team")');
+await p.waitForURL(/\/team$/);
 
 await p.fill('form:has(input[name="email"]) input[name="email"]', users.account);
 await p.selectOption('form:has(input[name="email"]) select[name="role"]', "account");
@@ -178,6 +180,7 @@ ok("producer adds an account person");
   ok("changing a role saves straight away");
 }
 
+await p.goto(`${jobUrl}/files`);
 await p.selectOption('form:has(input[type="file"]) select', "bid");
 await p.setInputFiles('input[type="file"]', { name: "Bid Ölberg v1.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% test bid\n") });
 await p.click('button:has-text("Upload")');
@@ -205,6 +208,11 @@ ok("the uploaded file downloads again through a signed link");
   ok("primary button hover shows a win and the plane loops");
 }
 
+await p.goto(jobUrl);
+await p.waitForSelector('.highlight:has-text("Bottom line"), .highlight:has-text("Budget")');
+await p.waitForSelector('.panel >> text=Anna Account');
+await shot(p, "03-overview");
+ok("overview shows highlights, the team and latest changes");
 assert.equal(await p.locator("details#details").getAttribute("open"), null);
 await p.click("details#details > summary");
 await p.selectOption('select[name="status"]', "bidding");
@@ -241,19 +249,27 @@ ok("details and activity are folded; status change, upload and teammate are logg
 {
   await p.goto(`${jobUrl}/briefs`);
   const creative = 'section#creative_brief';
-  await p.fill(`${creative} textarea[name="body"]`, "Hero film, 60s. The TUCSON at dawn on a coastal road.");
-  await p.click(`${creative} button[aria-label="Save brief"]`);
-  await p.waitForSelector(`${creative} >> text=Version 1`);
-  await p.fill(`${creative} textarea[name="body"]`, "Hero film, 60s plus a 15s cut-down. The TUCSON at dawn on a coastal road.");
+  // Upload the brief document: version 1.
+  await p.setInputFiles(`${creative} input[type="file"]`, { name: "Creative brief TUCSON.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% creative brief\n") });
+  await p.click(`${creative} button[aria-label="Upload brief"]`);
+  await p.waitForSelector(`${creative} >> text=Saved as version 1`);
+  await p.waitForSelector(`${creative} .file-chip:has-text("Creative brief TUCSON.pdf")`);
+  // Add the readable text: version 2, same file.
+  await p.click(`${creative} summary:has-text("Type or paste the text instead")`);
+  await p.fill(`${creative} textarea[name="body"]`, "# Idea\nHero film, 60s. The TUCSON at dawn on a coastal road.\n- 60s hero\n- 15s cut-down");
   await p.fill(`${creative} input[name="change_note"]`, "Client added a 15s cut-down");
-  await p.click(`${creative} button[aria-label="Save new version"]`);
+  await p.click(`${creative} button[aria-label="Save as new version"]`);
   await p.waitForSelector(`${creative} >> text=Version 2`);
+  await p.reload();
+  await p.waitForSelector(`${creative} .brief-doc h3:has-text("Idea")`);
+  await p.waitForSelector(`${creative} .brief-doc li:has-text("15s cut-down")`);
+  await p.waitForSelector(`${creative} .file-chip:has-text("Creative brief TUCSON.pdf")`);
   await p.waitForSelector(`${creative} >> text=Earlier versions`);
   await p.waitForSelector(`${creative} >> text=Client added a 15s cut-down`);
   await shot(p, "09-briefs");
   await p.goto(jobUrl);
   await p.waitForSelector(".next-step >> text=Write the production brief");
-  ok("briefs save as versions; the next step moves on to the production brief");
+  ok("briefs are uploaded and versioned, with readable text; the next step moves on to the production brief");
 }
 
 // Phase 2: bids, comparison, flags, agency costs, bottom line.
@@ -309,6 +325,7 @@ ok("details and activity are folded; status change, upload and teammate are logg
 
 // Phase 3: treatments and the client view.
 {
+  await p.goto(`${jobUrl}/files`);
   await p.selectOption('form:has(input[type="file"]) select', "treatment");
   await p.setInputFiles('input[type="file"]', { name: "North treatment.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% treatment\n") });
   await p.click('button:has-text("Upload")');
@@ -412,6 +429,7 @@ ok("details and activity are folded; status change, upload and teammate are logg
   await p.goto(jobUrl);
 }
 
+await p.goto(`${jobUrl}/team`);
 const removeLast = await p.locator('li.person:has-text("Pia Producer") button:has-text("Remove")').first();
 await removeLast.click();
 await p.waitForURL(/error=team/);
@@ -530,7 +548,7 @@ ok("outsider can't see the bids");
   await shot(m, "05b-phone-menu");
   const calm = await browser.newContext({ reducedMotion: "reduce", storageState: await producer.context.storageState() });
   const r = await calm.newPage();
-  await r.goto(jobUrl);
+  await r.goto(`${jobUrl}/files`);
   await r.locator('form:has(input[type="file"]) .cta').hover();
   assert.equal(await r.locator('form:has(input[type="file"]) .cta .plane svg').evaluate((e) => getComputedStyle(e).animationName), "none");
   ok("reduced-motion setting stops the plane");

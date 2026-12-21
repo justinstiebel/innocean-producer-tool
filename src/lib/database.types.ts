@@ -10,6 +10,7 @@ export type BiddingMode = "single" | "triple";
 export type CostApproval = "not_requested" | "requested" | "approved";
 export type FileKind =
   | "creative_brief"
+  | "client_brief"
   | "script"
   | "production_brief"
   | "treatment"
@@ -107,6 +108,7 @@ export type BriefRow = {
   body: string;
   change_note: string | null;
   file_id: string | null;
+  body_source: SummarySource | null;
   created_by: string | null;
   created_at: string;
 };
@@ -251,7 +253,7 @@ export type Database = {
       audit_log: Table<AuditRow, never, never>;
       briefs: Table<
         BriefRow,
-        { job_id: string; kind: BriefKind; body: string; change_note?: string | null; file_id?: string | null },
+        { job_id: string; kind: BriefKind; body: string; change_note?: string | null; file_id?: string | null; body_source?: SummarySource | null },
         never
       >;
       bids: Table<

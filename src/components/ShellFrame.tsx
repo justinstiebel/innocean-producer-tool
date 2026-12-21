@@ -12,12 +12,10 @@ import {
   Presentation,
   ReceiptText,
   FileText,
-  History,
   LayoutDashboard,
   LogOut,
   Menu,
   Plus,
-  SlidersHorizontal,
   ShieldCheck,
   Users,
   X,
@@ -30,6 +28,7 @@ export type Crumb = { label: string; href?: string };
 type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean };
 
 const SECTION_LABELS: Record<string, string> = {
+  team: "Team",
   briefs: "Briefs",
   treatments: "Treatments",
   bids: "Bids",
@@ -80,17 +79,15 @@ export function ShellFrame({
   // A job's sections, in the order the work happens.
   const thisJob: NavItem[] = jobId
     ? [
-        { href: `/jobs/${jobId}#overview`, label: "Overview", icon: LayoutDashboard },
-        { href: `/jobs/${jobId}#team`, label: "Team", icon: Users },
+        { href: `/jobs/${jobId}`, label: "Overview", icon: LayoutDashboard, exact: true },
+        { href: `/jobs/${jobId}/team`, label: "Team", icon: Users, exact: true },
         { href: `/jobs/${jobId}/briefs`, label: "Briefs", icon: ClipboardList, exact: true },
         { href: `/jobs/${jobId}/treatments`, label: "Treatments", icon: Clapperboard, exact: true },
         { href: `/jobs/${jobId}/bids`, label: "Bids", icon: ReceiptText, exact: true },
         { href: `/jobs/${jobId}/timings`, label: "Timings", icon: CalendarDays, exact: true },
         { href: `/jobs/${jobId}/buyouts`, label: "Buyouts", icon: BadgeCheck, exact: true },
         { href: `/jobs/${jobId}/client`, label: "Client view", icon: Presentation, exact: true },
-        { href: `/jobs/${jobId}#files`, label: "Files", icon: FileText },
-        { href: `/jobs/${jobId}#details`, label: "Job details", icon: SlidersHorizontal },
-        { href: `/jobs/${jobId}#activity`, label: "Activity", icon: History },
+        { href: `/jobs/${jobId}/files`, label: "Files", icon: FileText, exact: true },
       ]
     : [];
 
