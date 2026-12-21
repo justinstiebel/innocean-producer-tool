@@ -1,12 +1,16 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ReceiptText, Trash2 } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Flag, ReceiptText, Trash2 } from "lucide-react";
 import { BidEditForm } from "@/components/BidForms";
+import { BuyoutProposals } from "@/components/BuyoutProposals";
+import { FlagLineForm, ScanBidButton } from "@/components/BuyoutProposalForms";
+import { aiEnabled } from "@/lib/ai";
+import { buyoutStatus, todayIso, STATUS_LABELS as BUYOUT_STATUS_LABELS } from "@/lib/buyouts";
 import { Accordion, Section } from "@/components/Section";
 import { requireUser } from "@/lib/session";
 import { canEditJob, canSeeCosts, seesAllJobs } from "@/lib/domain";
 import { BID_STATUS_LABELS } from "@/lib/costs";
-import type { BidLineRow, BidRow, CostCategory, JobFileRow, JobRow } from "@/lib/database.types";
+import type { BidLineRow, BidRow, BuyoutProposalRow, BuyoutRow, CostCategory, JobFileRow, JobRow } from "@/lib/database.types";
 import { deleteBid } from "../../../work-actions";
 
 export const instant = false;
@@ -33,10 +37,13 @@ export default async function BidPage({
   const viewer = { role: me?.role ?? null, isAdmin: seesAllJobs(profile) };
   if (!canSeeCosts(viewer)) notFound();
 
-  const [{ data: bidData }, { data: lineData }, { data: fileData }] = await Promise.all([
+  const [{ data: bidData }, { data: lineData }, { data: fileData }, { data: mainData }, { data: propData }, { data: buyData }] = await Promise.all([
     supabase.from("bids").select("*").eq("id", bidId).eq("job_id", id).maybeSingle(),
     supabase.from("bid_lines").select("*").eq("bid_id", bidId),
     supabase.from("job_files").select("*").eq("job_id", id).eq("kind", "bid").order("created_at", { ascending: false }),
+    supabase.from("bids").select("id, vendor").eq("job_id", id).eq("kind", "main").neq("id", bidId).order("created_at"),
+    supabase.from("buyout_proposals").select("*").eq("bid_id", bidId).order("created_at"),
+    supabase.from("buyouts").select("*").eq("job_id", id),
   ]);
   if (!bidData) notFound();
   const bid = bidData as BidRow;
@@ -45,6 +52,13 @@ export default async function BidPage({
   ) as Partial<Record<CostCategory, { amount: number; note: string | null }>>;
   const files = ((fileData ?? []) as JobFileRow[]).map((f) => ({ id: f.id, name: f.name }));
   const editable = canEditJob(viewer);
+  const mainBids = ((mainData ?? []) as { id: string; vendor: string }[]).map((b) => ({ id: b.id, name: b.vendor }));
+  const proposals = (propData ?? []) as BuyoutProposalRow[];
+  const open = proposals.filter((p) => p.status === "proposed");
+  const rejected = proposals.filter((p) => p.status === "rejected");
+  const allBuyouts = (buyData ?? []) as BuyoutRow[];
+  const fromThisBid = allBuyouts.filter((b) => b.bid_id === bid.id);
+  const today = todayIso();
 
   return (
     <>
@@ -73,7 +87,56 @@ export default async function BidPage({
           description="Enter the figures from the vendor’s bid, and upload the bid itself so anyone can check the source."
         >
           <div className="section-body padded">
-            <BidEditForm bid={bid} lines={lines} files={files} readOnly={!editable} />
+            <BidEditForm bid={bid} lines={lines} files={files} readOnly={!editable} mainBids={mainBids} />
+          </div>
+        </Section>
+
+        <Section
+          id="buyouts"
+          icon={BadgeCheck}
+          title="Buyouts in this bid"
+          description="Usage rights this bid buys: talent, music, footage, locations. Accepted lines go into the buyout tracker."
+          aside={open.length > 0 ? <span className="tag tone-warn">{open.length} to check</span> : undefined}
+        >
+          <div className="section-body stack">
+            {open.length > 0 && (
+              <BuyoutProposals
+                jobId={job.id}
+                currency={bid.currency}
+                proposals={open}
+                bidNames={new Map([[bid.id, bid.vendor]])}
+                replaced={new Map(allBuyouts.map((b) => [b.id, { id: b.id, name: b.name }]))}
+                editable={editable}
+              />
+            )}
+            {fromThisBid.length > 0 && (
+              <ul className="plain-list">
+                {fromThisBid.map((b) => (
+                  <li key={b.id} className="spread">
+                    <span><strong>{b.name}</strong> <span className="faint small">in the tracker</span></span>
+                    <span className="small muted">{BUYOUT_STATUS_LABELS[buyoutStatus(b, today)]}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {open.length === 0 && fromThisBid.length === 0 && (
+              <p className="muted">
+                {aiEnabled()
+                  ? bid.file_id
+                    ? "No buyout lines found yet. Read the bid, or flag a line yourself."
+                    : "Upload the bid as a PDF and it's read for buyouts automatically."
+                  : "Flag each buyout line in the bid below."}
+              </p>
+            )}
+            {rejected.length > 0 && <p className="faint small">{rejected.length} {rejected.length === 1 ? "line" : "lines"} marked as not a buyout.</p>}
+            {editable && (
+              <div className="inset stack">
+                {aiEnabled() && <ScanBidButton jobId={job.id} bidId={bid.id} hasProposals={proposals.length > 0} />}
+                <Accordion icon={Flag} title="Flag a line yourself" summary="When a buyout was missed">
+                  <FlagLineForm jobId={job.id} bidId={bid.id} />
+                </Accordion>
+              </div>
+            )}
           </div>
         </Section>
 

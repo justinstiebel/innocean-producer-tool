@@ -3,7 +3,7 @@ import { Lock } from "lucide-react";
 import { PrintButton } from "@/components/PrintButton";
 import { requireUser } from "@/lib/session";
 import { canSeeCosts, formatMoney, seesAllJobs } from "@/lib/domain";
-import { COST_CATEGORIES, COST_CATEGORY_LABELS, sumLines } from "@/lib/costs";
+import { COST_CATEGORIES, COST_CATEGORY_LABELS, foldFollowUps, sumLines } from "@/lib/costs";
 import { readSummary } from "@/lib/treatments";
 import type { AgencyCostRow, BidLineRow, BidRow, CostCategory, JobRow, TreatmentRow } from "@/lib/database.types";
 
@@ -36,13 +36,14 @@ export default async function ClientViewPage({ params }: { params: Promise<{ id:
     supabase.from("agency_costs").select("*").eq("job_id", id),
     supabase.from("treatments").select("*").eq("job_id", id),
   ]);
-  const lines = (lineData ?? []) as BidLineRow[];
+  const folded = foldFollowUps((bidData ?? []) as BidRow[], (lineData ?? []) as BidLineRow[]);
+  const lines = folded.lines;
   const treatments = (tData ?? []) as TreatmentRow[];
   const agency = Math.round(((costData ?? []) as AgencyCostRow[]).reduce((a, c) => a + Number(c.amount_net), 0) * 100) / 100;
   const money = (n: number | null) => formatMoney(n, job.currency);
 
   // Options: bids with figures that are still in play; the awarded one first.
-  const options = ((bidData ?? []) as BidRow[])
+  const options = folded.bids
     .filter((b) => b.status !== "declined" && b.status !== "invited")
     .map((b) => {
       const amounts = Object.fromEntries(

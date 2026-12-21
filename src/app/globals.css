@@ -676,3 +676,22 @@ button.chip:hover { color: var(--text); border-color: var(--border-strong); }
 .producer-load > li:first-child { border-top: 0; }
 .producer-load ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
 .bad-text { color: var(--bad); }
+
+/* Buyouts from bids */
+.tag.tone-warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 35%, var(--border)); background: color-mix(in srgb, var(--warn) 8%, var(--bg)); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
+.plain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.bid-row.follow-up { padding-left: 16px; border-top: 1px dashed var(--border); }
+.proposal-list { list-style: none; margin: 0; padding: 0; }
+.proposal { padding: 16px 20px; border-top: 1px solid var(--border); display: grid; gap: 12px; }
+.proposal:first-child { border-top: 0; }
+.proposal.unsure { box-shadow: inset 3px 0 0 var(--warn); }
+.proposal-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: start; }
+.proposal-text { display: grid; gap: 4px; min-width: 0; }
+.proposal-line { font-size: 14px; color: var(--muted); quotes: "“" "”"; }
+.proposal-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); white-space: nowrap; }
+.proposal-badge.buyout { color: var(--good); }
+.proposal-badge.unsure { color: var(--warn); }
+.proposal-source { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.proposal-actions { display: grid; gap: 8px; }
+.proposal-actions form:last-child { justify-self: start; }
+@media (max-width: 640px) { .proposal-head { grid-template-columns: minmax(0, 1fr); } }

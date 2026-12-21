@@ -273,6 +273,7 @@ ok("details and activity are folded; status change, upload and teammate are logg
 }
 
 // Phase 2: bids, comparison, flags, agency costs, bottom line.
+let northUrl;
 {
   const addBid = async (vendor, director, ep, file) => {
     await p.goto(`${jobUrl}/bids`);
@@ -339,6 +340,22 @@ ok("details and activity are folded; status change, upload and teammate are logg
   await p.waitForSelector("#bottom-line >> text=North Films (awarded)");
   await shot(p, "11-bids");
   ok("awarding a bid makes it the bottom line");
+
+  // A follow-up bid adds to the awarded one instead of competing with it.
+  await p.goto(`${jobUrl}/bids`);
+  await p.fill('input[name="vendor"]', "North Films");
+  await p.selectOption('#bids select[name="kind"]', "follow_up");
+  await p.selectOption('#bids select[name="follows_bid_id"]', { label: "North Films" });
+  await p.click('button:has-text("Add bid")');
+  await p.waitForURL(/\/bids\/[0-9a-f-]{36}$/);
+  await fillLines({ talent: "8000" });
+  await p.goto(`${jobUrl}/bids`);
+  await p.waitForSelector(".bid-row.follow-up >> text=Follow-up from North Films");
+  assert.equal(await p.locator("table.compare thead th").count(), 3);
+  await p.waitForSelector("#bottom-line >> text=incl. €8,000 in follow-ups");
+  await p.waitForSelector("#bottom-line >> text=€146,000");
+  ok("a follow-up bid adds to the awarded bid and stays out of the comparison");
+  northUrl = north;
   await p.goto(jobUrl);
 }
 
@@ -374,7 +391,7 @@ ok("details and activity are folded; status change, upload and teammate are logg
   await p.waitForSelector(".option >> text=North Films");
   await p.waitForSelector(".option >> text=A family drives to the coast at dawn");
   await p.waitForSelector(".option >> text=Recommended by production");
-  await p.waitForSelector(".option >> text=€138,000");
+  await p.waitForSelector(".option >> text=€146,000");
   assert.equal(await p.locator("text=What to check").count(), 0);
   assert.equal(await p.locator("text=Agency producer travel").count(), 0);
   await shot(p, "13-client-view");
@@ -456,20 +473,40 @@ ok("details and activity are folded; status change, upload and teammate are logg
   await p.waitForSelector(".cal-week");
   ok("vendor calendars import in their own colour, update on re-upload, and filter by whose dates");
 
-  // Buyouts: added on the job, listed across jobs by urgency.
+  // Buyouts come from bids: a line is flagged on the bid, then accepted on Buyouts.
   await p.goto(`${jobUrl}/buyouts`);
-  await p.fill('#add input[name="name"]', "Lead actress");
-  await p.fill('#add input[name="holder"]', "Agentur X");
-  await p.check('#add input[name="media"][value="tv"]');
-  await p.check('#add input[name="media"][value="online"]');
-  await p.fill('#add input[name="territories"]', "Germany, Austria");
-  const start = new Date(Date.now() - 340 * 86_400_000).toISOString().slice(0, 10);
-  await p.fill('#add input[name="starts_on"]', start);
-  await p.fill('#add input[name="months"]', "12");
-  await p.fill('#add input[name="fee"]', "12.000");
-  await p.click('#add button[aria-label="Add buyout"]');
-  await p.waitForSelector("text=Added to the buyouts.");
+  await p.waitForSelector("text=They come from the bids");
+  assert.equal(await p.locator("#add").count(), 0);
+  await p.goto(northUrl);
+  await p.click('#buyouts summary:has-text("Flag a line yourself")');
+  await p.fill('#flag-line input[name="line"]', "Talent usage, 12 months TV and online, DE/AT");
+  await p.fill('#flag-line input[name="name"]', "Lead actress");
+  await p.click('#flag-line button:has-text("Flag as buyout")');
+  await p.waitForSelector("text=Flagged.");
+  await p.fill('#flag-line input[name="line"]', "Catering");
+  await p.fill('#flag-line input[name="name"]', "Catering");
+  await p.click('#flag-line button:has-text("Flag as buyout")');
   await p.reload();
+  await p.waitForSelector("#buyouts >> text=2 to check");
+  await p.click('#buyouts button[aria-label="Not a buyout: Catering"]');
+  await p.waitForSelector("#buyouts >> text=1 line marked as not a buyout.");
+  await p.goto(`${jobUrl}/bids`);
+  await p.waitForSelector(".bid-row >> text=1 buyout line to check");
+  await p.goto(`${jobUrl}/buyouts`);
+  await p.waitForSelector('#check >> text=Lead actress');
+  await p.click('#check summary:has-text("Check and accept")');
+  await p.fill('#check input[name="holder"]', "Agentur X");
+  await p.check('#check input[name="media"][value="tv"]');
+  await p.check('#check input[name="media"][value="online"]');
+  await p.fill('#check input[name="territories"]', "Germany, Austria");
+  const start = new Date(Date.now() - 340 * 86_400_000).toISOString().slice(0, 10);
+  await p.fill('#check input[name="starts_on"]', start);
+  await p.fill('#check input[name="months"]', "12");
+  await p.fill('#check input[name="fee"]', "12.000");
+  await p.click('#check button[aria-label="Accept into the tracker"]');
+  await p.waitForSelector("#list >> text=Lead actress");
+  await p.reload();
+  assert.equal(await p.locator("#check").count(), 0);
   await p.waitForSelector(".timing >> text=Lead actress");
   await p.waitForSelector(".buyout-status.due");
   await p.waitForSelector("text=TV, Online video");
@@ -479,7 +516,7 @@ ok("details and activity are folded; status change, upload and teammate are logg
   await p.waitForSelector("section#due >> text=Lead actress");
   await p.waitForSelector(`section#due >> text=${jobNumber}`);
   await shot(p, "15-buyouts");
-  ok("a buyout is added and shows as running out across jobs");
+  ok("buyouts come from a bid: flagged on the bid, accepted into the tracker, shown as running out across jobs");
   await p.goto(jobUrl);
 }
 
@@ -536,6 +573,7 @@ ok("account person sees the job read-only, no upload, no team changes");
   await a.waitForSelector("text=Lead actress");
   await a.goto(`${jobUrl}/buyouts`);
   assert.equal(await a.locator("#add").count(), 0);
+  assert.equal(await a.locator('summary:has-text("Check and accept")').count(), 0);
   ok("account sees buyouts across jobs but can't add them");
 }
 

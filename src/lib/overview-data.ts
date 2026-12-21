@@ -14,17 +14,18 @@ export type OverviewRow = { facts: JobFacts; flags: Flag[]; ai: JobAiStatusRow |
 // person's own rights (heads and admins see every job).
 export async function loadOverview(supabase: Client): Promise<{ rows: OverviewRow[]; people: Map<string, string> }> {
   const nowIso = new Date().toISOString();
-  const [jobs, members, profiles, timings, bids, briefs, treatments, buyouts, audit, ai] = await Promise.all([
+  const [jobs, members, profiles, timings, bids, briefs, treatments, buyouts, audit, ai, proposals] = await Promise.all([
     supabase.from("jobs").select("*").order("updated_at", { ascending: false }).limit(500),
     supabase.from("job_members").select("*"),
     supabase.from("profiles").select("*"),
     supabase.from("timings").select("job_id, title, starts_at, ends_at, all_day").gte("starts_at", nowIso).order("starts_at").limit(2000),
-    supabase.from("bids").select("job_id, vendor, status"),
+    supabase.from("bids").select("job_id, vendor, status").eq("kind", "main"),
     supabase.from("briefs").select("job_id"),
     supabase.from("treatments").select("job_id"),
     supabase.from("buyouts").select("job_id, starts_on, ends_on"),
     supabase.from("audit_log").select("job_id, created_at").not("job_id", "is", null).order("created_at", { ascending: false }).limit(5000),
     supabase.from("job_ai_status").select("*"),
+    supabase.from("buyout_proposals").select("job_id").eq("status", "proposed"),
   ]);
 
   const people = new Map(((profiles.data ?? []) as ProfileRow[]).map((p) => [p.id, personName(p)]));
@@ -35,6 +36,7 @@ export async function loadOverview(supabase: Client): Promise<{ rows: OverviewRo
   };
   const briefCount = count(briefs.data as { job_id: string }[] | null);
   const treatmentCount = count(treatments.data as { job_id: string }[] | null);
+  const toCheck = count(proposals.data as { job_id: string }[] | null);
   const bidRows = (bids.data ?? []) as { job_id: string; vendor: string; status: string }[];
   const lastActivity = new Map<string, string>();
   for (const a of (audit.data ?? []) as { job_id: string; created_at: string }[]) {
@@ -72,6 +74,7 @@ export async function loadOverview(supabase: Client): Promise<{ rows: OverviewRo
       briefs: briefCount.get(j.id) ?? 0,
       treatments: treatmentCount.get(j.id) ?? 0,
       buyoutsDue: due.get(j.id) ?? 0,
+      buyoutsToCheck: toCheck.get(j.id) ?? 0,
       createdAt: j.created_at,
     };
     return { facts, flags: flagsFor(facts), ai: aiByJob.get(j.id) ?? null };

@@ -1,12 +1,14 @@
 import { notFound } from "next/navigation";
-import { BadgeCheck, PencilLine, Plus, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { BadgeCheck, CircleHelp, PencilLine, ReceiptText, Trash2 } from "lucide-react";
+import { BuyoutProposals } from "@/components/BuyoutProposals";
 import { Accordion, Section } from "@/components/Section";
 import { BuyoutForm } from "@/components/BuyoutForm";
 import { BuyoutSummary } from "@/components/BuyoutList";
 import { requireUser } from "@/lib/session";
 import { canEditJob, formatMoney, seesAllJobs } from "@/lib/domain";
 import { buyoutStatus, sortByUrgency, todayIso } from "@/lib/buyouts";
-import type { BuyoutRow, JobFileRow, JobRole, JobRow } from "@/lib/database.types";
+import type { BuyoutProposalRow, BuyoutRow, JobFileRow, JobRole, JobRow } from "@/lib/database.types";
 import { deleteBuyout } from "../../buyout-actions";
 
 export const instant = false;
@@ -39,10 +41,16 @@ export default async function JobBuyoutsPage({ params }: { params: Promise<{ id:
     );
   }
 
-  const [{ data: bData }, { data: fData }] = await Promise.all([
+  const [{ data: bData }, { data: fData }, { data: pData }, { data: bidData }] = await Promise.all([
     supabase.from("buyouts").select("*").eq("job_id", id),
     supabase.from("job_files").select("id, name, kind").eq("job_id", id).eq("kind", "contract").order("created_at", { ascending: false }),
+    supabase.from("buyout_proposals").select("*").eq("job_id", id).eq("status", "proposed").order("created_at"),
+    supabase.from("bids").select("id, vendor, kind").eq("job_id", id),
   ]);
+  const proposals = (pData ?? []) as BuyoutProposalRow[];
+  const bidNames = new Map(
+    ((bidData ?? []) as { id: string; vendor: string; kind: string }[]).map((b) => [b.id, b.kind === "follow_up" ? `follow-up from ${b.vendor}` : b.vendor]),
+  );
   const today = todayIso();
   const buyouts = sortByUrgency((bData ?? []) as BuyoutRow[], today);
   const contracts = ((fData ?? []) as Pick<JobFileRow, "id" | "name">[]).map((f) => ({ id: f.id, name: f.name }));
@@ -72,8 +80,36 @@ export default async function JobBuyoutsPage({ params }: { params: Promise<{ id:
           </div>
         )}
 
+        {proposals.length > 0 && (
+          <Section
+            id="check"
+            icon={CircleHelp}
+            title="From bids, to check"
+            description="Lines read from the bids that buy usage rights. Accept each one into the tracker, or mark it as not a buyout."
+            aside={<span className="tag tone-warn">{proposals.length} to check</span>}
+          >
+            <div className="section-body">
+              <BuyoutProposals
+                jobId={job.id}
+                currency={job.currency}
+                proposals={proposals}
+                bidNames={bidNames}
+                replaced={new Map(buyouts.map((b) => [b.id, { id: b.id, name: b.name }]))}
+                editable={editable}
+                contracts={contracts}
+              />
+            </div>
+          </Section>
+        )}
+
         {buyouts.length === 0 ? (
-          <p className="muted">{editable ? "No buyouts yet. Add the first one below." : "No buyouts yet."}</p>
+          <div className="empty">
+            <ReceiptText size={20} aria-hidden="true" />
+            <p style={{ margin: 0 }}>
+              No buyouts yet. They come from the bids: each bid is read for usage rights, and you accept the lines here.
+            </p>
+            <Link className="button" href={`/jobs/${job.id}/bids`}>Go to the bids</Link>
+          </div>
         ) : (
           <Section id="list" icon={BadgeCheck} title="Rights on this job" description="Most urgent first.">
             <div className="section-body">
@@ -118,16 +154,6 @@ export default async function JobBuyoutsPage({ params }: { params: Promise<{ id:
           </Section>
         )}
 
-        {editable && (
-          <Section id="add" icon={Plus} title="Add a buyout" description="Actors, voices, music, stock footage and locations, with what the rights cover.">
-            <div className="section-body padded">
-              <BuyoutForm jobId={job.id} currency={job.currency} contracts={contracts} />
-              {contracts.length === 0 && (
-                <p className="faint small" style={{ marginTop: 12 }}>Upload contracts under Files as type Contract to link them here.</p>
-              )}
-            </div>
-          </Section>
-        )}
       </div>
     </>
   );

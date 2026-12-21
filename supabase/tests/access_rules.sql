@@ -252,8 +252,9 @@ reset role;
 -- Phase 5: buyouts -----------------------------------------------------------------
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
 set role authenticated;
-insert into public.buyouts (job_id, kind, name, holder, media, territories, starts_on, ends_on, fee)
-values ('11111111-1111-1111-1111-111111111111', 'actor', 'Lead actress', 'Agentur X', '{tv,online}', 'DACH', '2027-03-01', '2028-02-29', 12000);
+select pg_temp.refused($$insert into public.buyouts (job_id, name, starts_on) values ('11111111-1111-1111-1111-111111111111', 'By hand', '2027-01-01')$$, 'a buyout cannot be added without a bid');
+insert into public.buyouts (job_id, bid_id, kind, name, holder, media, territories, starts_on, ends_on, fee)
+values ('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222201', 'actor', 'Lead actress', 'Agentur X', '{tv,online}', 'DACH', '2027-03-01', '2028-02-29', 12000);
 select pg_temp.check((select created_by = auth.uid() from public.buyouts), 'producer adds a buyout');
 select pg_temp.refused($$update public.buyouts set ends_on = '2026-01-01'$$, 'a buyout cannot end before it starts');
 select pg_temp.refused($$update public.buyouts set media = '{billboards}'$$, 'media must be a known channel');
@@ -261,17 +262,31 @@ select pg_temp.refused($$update public.buyouts set created_by = '00000000-0000-0
 select pg_temp.refused($$update public.buyouts set fee = -5$$, 'fees cannot be negative');
 update public.buyouts set ends_on = '2028-03-31';
 select pg_temp.check((select ends_on = '2028-03-31' from public.buyouts), 'producer changes the period');
+-- Proposals from a bid
+insert into public.buyout_proposals (bid_id, line, kind, name, media, term_months)
+values ('22222222-2222-2222-2222-222222222201', 'Talent usage, 12 months online EU', 'actor', 'Lead actor', '{online}', 12);
+select pg_temp.check((select job_id = '11111111-1111-1111-1111-111111111111' and status = 'proposed' and created_by = auth.uid() from public.buyout_proposals), 'a proposal takes its job from the bid');
+select pg_temp.refused($$update public.buyout_proposals set name = 'Changed'$$, 'proposal content is not edited after the fact');
+update public.buyout_proposals set status = 'rejected';
+select pg_temp.check((select decided_by = auth.uid() and decided_at is not null from public.buyout_proposals), 'deciding stamps who and when');
+select pg_temp.refused($$delete from public.buyout_proposals$$, 'decided proposals stay on record');
+select pg_temp.refused($$insert into public.bids (job_id, vendor, kind) values ('11111111-1111-1111-1111-111111111111', 'Orphan add-on', 'follow_up')$$, 'a follow-up bid needs a main bid');
+insert into public.bids (job_id, vendor, kind, follows_bid_id) values ('11111111-1111-1111-1111-111111111111', 'North Films', 'follow_up', '22222222-2222-2222-2222-222222222201');
+select pg_temp.check((select count(*) = 1 from public.bids where kind = 'follow_up'), 'producer adds a follow-up bid');
 reset role;
 
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false);
 set role authenticated;
 select pg_temp.check((select count(*) = 1 from public.buyouts), 'account sees the buyouts');
 select pg_temp.refused($$insert into public.buyouts (job_id, name, starts_on) values ('11111111-1111-1111-1111-111111111111', 'Sneaky', '2027-01-01')$$, 'account cannot add buyouts');
+select pg_temp.check((select count(*) = 1 from public.buyout_proposals), 'account sees proposals');
+select pg_temp.refused($$update public.buyout_proposals set status = 'accepted'$$, 'account cannot accept proposals');
 reset role;
 
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000d1', false);
 set role authenticated;
 select pg_temp.check((select count(*) = 0 from public.buyouts), 'creative does not see buyout fees');
+select pg_temp.check((select count(*) = 0 from public.buyout_proposals), 'creative does not see proposals');
 reset role;
 
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false);

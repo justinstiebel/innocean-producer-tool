@@ -2,6 +2,7 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { BRIEF_TEXT_SYSTEM, briefTextPrompt } from "@/lib/briefs";
+import { BUYOUT_SCAN_SYSTEM, buyoutScanPrompt, buyoutScanSchema, type BuyoutScan, type ScanInput } from "@/lib/buyout-scan";
 import { z } from "zod";
 import { OVERVIEW_SYSTEM, overviewPrompt, type JobFacts } from "@/lib/overview";
 import { SUMMARY_SYSTEM, summaryPrompt, treatmentSummarySchema, type TreatmentSummary } from "@/lib/treatments";
@@ -151,5 +152,40 @@ export async function summarizeJobs(jobs: (JobFacts & { flags: string[] })[], to
     }
     console.error(JSON.stringify({ ai_error: "unknown", message: String(error), task: "job_status" }));
     return { error: "Something went wrong writing the summaries. Try again." };
+  }
+}
+
+export type BuyoutScanResult = { scan: BuyoutScan } | { error: string };
+
+// Reads a bid (the PDF when there is one, plus the figures entered) and marks
+// each line as a buyout, not a buyout, or unsure.
+export async function findBuyoutsInBid(pdf: Uint8Array | null, input: ScanInput): Promise<BuyoutScanResult> {
+  if (!aiEnabled()) return { error: "AI reading is switched off on this site." };
+  if (pdf && pdf.byteLength > AI_MAX_PDF_BYTES) return { error: "That bid PDF is over 20 MB, too big to read automatically." };
+  const content: Anthropic.Beta.Messages.BetaContentBlockParam[] = [];
+  if (pdf) content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: Buffer.from(pdf).toString("base64") } });
+  content.push({ type: "text", text: buyoutScanPrompt({ ...input, hasFile: Boolean(pdf) }) });
+  try {
+    const response = await anthropic().beta.messages.parse({
+      model: MODEL,
+      max_tokens: 16000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "medium", format: betaZodOutputFormat(buyoutScanSchema) },
+      system: BUYOUT_SCAN_SYSTEM,
+      messages: [{ role: "user", content }],
+    });
+    if (response.stop_reason === "refusal") return { error: "The bid couldn't be read for buyouts. Flag the lines yourself." };
+    const parsed = response.parsed_output ? buyoutScanSchema.safeParse(response.parsed_output) : null;
+    if (!parsed?.success) return { error: "The reading came back incomplete. Try again." };
+    return { scan: parsed.data };
+  } catch (error) {
+    if (error instanceof Anthropic.RateLimitError) return { error: "The AI service is busy. Try again in a minute." };
+    if (error instanceof Anthropic.APIError) {
+      console.error(JSON.stringify({ ai_error: error.status, message: error.message, task: "buyout_scan" }));
+      return { error: "The bid couldn't be read automatically." };
+    }
+    console.error(JSON.stringify({ ai_error: "unknown", message: String(error), task: "buyout_scan" }));
+    return { error: "The bid couldn't be read automatically." };
   }
 }
