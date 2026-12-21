@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { Briefcase, ChevronRight, Plus } from "lucide-react";
-import { AppShell } from "@/components/AppShell";
 import { requireUser } from "@/lib/session";
 import { STATUS_LABELS, formatMoney } from "@/lib/domain";
 import type { JobRow } from "@/lib/database.types";
@@ -14,7 +13,7 @@ export default async function JobsPage() {
   const rows = (jobs ?? []) as JobRow[];
 
   return (
-    <AppShell profile={profile} crumbs={[{ label: "Jobs" }]}>
+    <>
       <div className="stack-lg">
         <div className="spread">
           <div className="page-head">
@@ -63,6 +62,6 @@ export default async function JobsPage() {
           </ul>
         )}
       </div>
-    </AppShell>
+    </>
   );
 }

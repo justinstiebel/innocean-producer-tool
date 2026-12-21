@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowRight, FileText, History, SlidersHorizontal, Trash2, Users } from "lucide-react";
-import { AppShell } from "@/components/AppShell";
 import { JobForm } from "@/components/JobForm";
 import { AddMemberForm } from "@/components/AddMemberForm";
 import { FileUpload } from "@/components/FileUpload";
@@ -92,7 +91,7 @@ export default async function JobPage({
   const meta = [job.job_number, job.client, job.campaign].filter(Boolean) as string[];
 
   return (
-    <AppShell profile={profile} crumbs={[{ label: "Jobs", href: "/jobs" }, { label: job.title }]} jobId={job.id}>
+    <>
       <div className="stack-lg">
         {/* 1. Where the job stands */}
         <div className="stack" id="overview" style={{ scrollMarginTop: 72 }}>
@@ -282,7 +281,7 @@ export default async function JobPage({
           )}
         </div>
       </div>
-    </AppShell>
+    </>
   );
 }
 

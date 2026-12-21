@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Calculator, ChevronRight, Columns3, Lock, ReceiptText } from "lucide-react";
-import { AppShell } from "@/components/AppShell";
 import { AgencyCostForm, NewBidForm } from "@/components/BidForms";
 import { Section } from "@/components/Section";
 import { requireUser } from "@/lib/session";
@@ -23,18 +22,17 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
 
   const { data: me } = await supabase.from("job_members").select("role").eq("job_id", id).eq("user_id", profile.id).maybeSingle();
   const viewer = { role: me?.role ?? null, isAdmin: profile.is_admin };
-  const crumbs = [{ label: "Jobs", href: "/jobs" }, { label: job.title, href: `/jobs/${job.id}` }, { label: "Bids" }];
 
   if (!canSeeCosts(viewer)) {
     return (
-      <AppShell profile={profile} crumbs={crumbs} jobId={job.id}>
+      <>
         <div className="stack-lg">
           <div className="page-head"><h1>Bids</h1></div>
           <p className="notice">
             <Lock size={14} aria-hidden="true" /> Bids and costs are visible to producers, account and the Head of Production.
           </p>
         </div>
-      </AppShell>
+      </>
     );
   }
 
@@ -65,7 +63,7 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
   const line = bottomLine(withCosts, agencyCosts.map((c) => Number(c.amount_net)), job.budget_target_net);
 
   return (
-    <AppShell profile={profile} crumbs={crumbs} jobId={job.id}>
+    <>
       <div className="stack-lg">
         <div className="page-head">
           <h1>Bids</h1>
@@ -272,6 +270,6 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
           </div>
         </Section>
       </div>
-    </AppShell>
+    </>
   );
 }

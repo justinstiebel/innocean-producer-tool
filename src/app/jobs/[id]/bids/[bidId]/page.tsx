@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ReceiptText, Trash2 } from "lucide-react";
-import { AppShell } from "@/components/AppShell";
 import { BidEditForm } from "@/components/BidForms";
 import { Accordion, Section } from "@/components/Section";
 import { requireUser } from "@/lib/session";
@@ -48,16 +47,7 @@ export default async function BidPage({
   const editable = canEditJob(viewer);
 
   return (
-    <AppShell
-      profile={profile}
-      crumbs={[
-        { label: "Jobs", href: "/jobs" },
-        { label: job.title, href: `/jobs/${job.id}` },
-        { label: "Bids", href: `/jobs/${job.id}/bids` },
-        { label: bid.vendor },
-      ]}
-      jobId={job.id}
-    >
+    <>
       <div className="stack-lg">
         <div className="page-head">
           <div className="spread">
@@ -107,6 +97,6 @@ export default async function BidPage({
           </Accordion>
         )}
       </div>
-    </AppShell>
+    </>
   );
 }
