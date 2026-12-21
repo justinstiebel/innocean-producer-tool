@@ -695,3 +695,23 @@ button.chip:hover { color: var(--text); border-color: var(--border-strong); }
 .proposal-actions { display: grid; gap: 8px; }
 .proposal-actions form:last-child { justify-self: start; }
 @media (max-width: 640px) { .proposal-head { grid-template-columns: minmax(0, 1fr); } }
+
+/* Job flow */
+.flow { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--raised); overflow: hidden; }
+.flow-steps { list-style: none; margin: 0; padding: 14px 16px; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; counter-reset: step; border-bottom: 1px solid var(--border); }
+.flow-steps li { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--faint); text-align: center; }
+.flow-steps li::before { content: ""; position: absolute; top: 11px; left: calc(-50% + 14px); right: calc(50% + 14px); height: 2px; background: var(--border); }
+.flow-steps li:first-child::before { display: none; }
+.flow-steps li.done::before, .flow-steps li.current::before { background: var(--text); }
+.flow-dot { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; border: 1.5px solid var(--border-strong); background: var(--bg); position: relative; }
+.flow-steps li.done .flow-dot { background: var(--text); border-color: var(--text); color: var(--bg); }
+.flow-steps li.current .flow-dot { border-color: var(--text); color: var(--text); box-shadow: 0 0 0 4px color-mix(in srgb, var(--text) 10%, transparent); }
+.flow-steps li.current .flow-label { color: var(--text); font-weight: 600; }
+.flow-steps li.done .flow-label { color: var(--muted); }
+.flow-now { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; padding: 12px 16px; flex-wrap: wrap; font-size: 14px; }
+.flow-now p { margin: 0; flex: 1 1 280px; }
+button.small-button { height: 32px; font-size: 13px; padding: 0 12px; }
+@media (max-width: 600px) {
+  .flow-steps { padding: 12px 8px; }
+  .flow-label { font-size: 11px; }
+}

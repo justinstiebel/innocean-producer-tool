@@ -26,13 +26,24 @@ export const ROLE_HINTS: Record<JobRole, string> = {
   viewer: "Reads only",
 };
 
+// The job flow, in order: Brief, Triple bid, Approve, Working, Wrap, Complete.
 export const STATUS_LABELS: Record<JobStatus, string> = {
-  briefing: "Briefing",
-  bidding: "Bidding",
-  awarded: "Awarded",
-  in_production: "Live",
-  delivered: "Wrapping",
-  closed: "Completed",
+  briefing: "Brief",
+  bidding: "Triple bid",
+  awarded: "Approve",
+  in_production: "Working",
+  delivered: "Wrap",
+  closed: "Complete",
+};
+
+// What each stage is for, and what moves a job on to the next.
+export const FLOW_HINTS: Record<JobStatus, { doing: string; done: string }> = {
+  briefing: { doing: "Collect the creative and production briefs and get the team on the job.", done: "Both briefs are in" },
+  bidding: { doing: "Bids and treatments come in; compare them line by line.", done: "Bids compared" },
+  awarded: { doing: "Recommend a bid and get the client's approval on cost and idea.", done: "A bid is approved" },
+  in_production: { doing: "Pre-production, shoot and post. Watch timings, approvals and add-ons.", done: "Delivered" },
+  delivered: { doing: "Deliverables against the brief, final cost, buyouts confirmed and dated.", done: "Final cost signed off" },
+  closed: { doing: "Done. Buyout end dates stay watched.", done: "Closed" },
 };
 
 export const BIDDING_LABELS: Record<BiddingMode, string> = {
