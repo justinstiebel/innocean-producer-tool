@@ -1,0 +1,73 @@
+import "server-only";
+import Anthropic from "@anthropic-ai/sdk";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { SUMMARY_SYSTEM, summaryPrompt, treatmentSummarySchema, type TreatmentSummary } from "@/lib/treatments";
+
+// Claude runs on the server only. With no ANTHROPIC_API_KEY set the AI
+// features stay switched off and the app offers the manual route instead.
+
+const MODEL = "claude-opus-5-5";
+export const AI_MAX_PDF_BYTES = 20 * 1024 * 1024;
+
+export function aiEnabled(): boolean {
+  return Boolean(process.env.ANTHROPIC_API_KEY);
+}
+
+let client: Anthropic | null = null;
+function anthropic(): Anthropic {
+  client ??= new Anthropic({ timeout: 5 * 60_000 });
+  return client;
+}
+
+export type SummaryResult = { summary: TreatmentSummary } | { error: string };
+
+export async function summarizeTreatmentPdf(input: {
+  pdf: Uint8Array;
+  vendor: string;
+  creativeBrief?: string | null;
+  productionBrief?: string | null;
+}): Promise<SummaryResult> {
+  if (!aiEnabled()) return { error: "AI summaries are switched off on this site." };
+  if (input.pdf.byteLength > AI_MAX_PDF_BYTES) return { error: "That PDF is over 20 MB. Export a lighter version and upload it again." };
+
+  try {
+    const response = await anthropic().beta.messages.parse({
+      model: MODEL,
+      max_tokens: 16000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "medium", format: betaZodOutputFormat(treatmentSummarySchema) },
+      system: SUMMARY_SYSTEM,
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "document",
+              source: { type: "base64", media_type: "application/pdf", data: Buffer.from(input.pdf).toString("base64") },
+            },
+            { type: "text", text: summaryPrompt(input) },
+          ],
+        },
+      ],
+    });
+
+    if (response.stop_reason === "refusal") return { error: "The summary couldn't be written for this file. Write it by hand instead." };
+    if (response.stop_reason === "max_tokens") return { error: "The treatment is too long to summarise in one go." };
+    const parsed = response.parsed_output ? treatmentSummarySchema.safeParse(response.parsed_output) : null;
+    if (!parsed?.success) return { error: "The summary came back incomplete. Try again." };
+    return { summary: parsed.data };
+  } catch (error) {
+    if (error instanceof Anthropic.RateLimitError) return { error: "The AI service is busy. Try again in a minute." };
+    if (error instanceof Anthropic.BadRequestError) {
+      console.error(JSON.stringify({ ai_error: "bad_request", message: error.message }));
+      return { error: "That PDF couldn't be read. Check it opens, or write the summary by hand." };
+    }
+    if (error instanceof Anthropic.APIError) {
+      console.error(JSON.stringify({ ai_error: error.status, message: error.message }));
+      return { error: "The AI service didn't answer. Try again later." };
+    }
+    console.error(JSON.stringify({ ai_error: "unknown", message: String(error) }));
+    return { error: "Something went wrong writing the summary. Try again." };
+  }
+}
