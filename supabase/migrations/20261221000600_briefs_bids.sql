@@ -242,6 +242,10 @@ create trigger agency_costs_audit after insert or delete on public.agency_costs
 -- Cost lines change in bulk; the bid's own entry records the save.
 
 revoke all on public.briefs, public.bids, public.bid_lines, public.agency_costs from anon;
+-- New tables come with full rights for signed-in users by default; take
+-- writes back so only the columns granted below can be set.
+revoke insert, update, truncate, references, trigger
+  on public.briefs, public.bids, public.bid_lines, public.agency_costs from authenticated;
 
 grant select, delete on public.briefs to authenticated;
 grant insert (job_id, kind, body, change_note, file_id) on public.briefs to authenticated;
