@@ -33,8 +33,8 @@ begin
 end;
 $$;
 
-grant execute on function pg_temp.check(boolean, text) to authenticated;
-grant execute on function pg_temp.refused(text, text) to authenticated;
+grant execute on function pg_temp.check(boolean, text) to authenticated, anon;
+grant execute on function pg_temp.refused(text, text) to authenticated, anon;
 
 -- People ----------------------------------------------------------------------
 insert into public.allowed_emails (email) values ('freelancer@example.com');
@@ -53,6 +53,16 @@ select pg_temp.check((select count(*) = 6 from public.profiles), 'allowed sign-i
 select pg_temp.check((select email = 'head@innocean.eu' from public.profiles where id = '00000000-0000-0000-0000-0000000000a1'), 'emails are stored lower-case');
 select pg_temp.check((select full_name = 'Pia Producer' from public.profiles where id = '00000000-0000-0000-0000-0000000000b1'), 'name taken from the sign-in provider');
 select pg_temp.refused($$insert into auth.users (email) values ('someone@gmail.com')$$, 'unknown email domain cannot sign in');
+select pg_temp.check((select public.custom_access_token_hook('{"authentication_method":"password","claims":{}}') ? 'error'), 'password sign-ins get no session');
+select pg_temp.check((select not (public.custom_access_token_hook('{"authentication_method":"otp","claims":{}}') ? 'error')), 'email-link sign-ins get a session');
+select pg_temp.refused($$update auth.users set email = 'me@gmail.com' where email = 'account@innocean.eu'$$, 'email cannot change to a non-allowed address');
+update auth.users set email = 'Freelancer.New@innocean.eu' where email = 'freelancer@example.com';
+select pg_temp.check((select email = 'freelancer.new@innocean.eu' from public.profiles where id = '00000000-0000-0000-0000-0000000000f1'), 'profile follows an allowed email change');
+set role anon;
+select pg_temp.refused($$select public.email_is_allowed('anyone@innocean.eu')$$, 'anonymous visitors cannot query the sign-in allowlist');
+select pg_temp.refused($$select public.is_admin()$$, 'anonymous visitors cannot call access helpers');
+select pg_temp.refused($$select public.custom_access_token_hook('{}')$$, 'the auth hook is not callable through the API');
+reset role;
 
 -- Producer creates a job ------------------------------------------------------
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
@@ -72,9 +82,27 @@ select pg_temp.check((select count(*) = 3 from public.job_members where job_id =
 update public.jobs set status = 'bidding' where id = '11111111-1111-1111-1111-111111111111';
 select pg_temp.check((select status = 'bidding' from public.jobs where id = '11111111-1111-1111-1111-111111111111'), 'producer edits the job');
 
+insert into storage.objects (bucket_id, name, metadata)
+values ('job-files', '11111111-1111-1111-1111-111111111111/a.pdf', '{"size": 2048, "mimetype": "application/pdf"}');
+-- Stored objects for the refused-upload checks below, so they fail on the
+-- access rules rather than on a missing file.
+insert into storage.objects (bucket_id, name, metadata) values
+  ('job-files', '11111111-1111-1111-1111-111111111111/s.pdf', '{"size": 1}'),
+  ('job-files', '11111111-1111-1111-1111-111111111111/b.pdf', '{"size": 1}');
 insert into public.job_files (job_id, kind, name, storage_path, uploaded_by)
 values ('11111111-1111-1111-1111-111111111111', 'bid', 'Bid A v1.pdf', '11111111-1111-1111-1111-111111111111/a.pdf', auth.uid());
 select pg_temp.check((select count(*) = 1 from public.job_files), 'producer uploads a bid');
+select pg_temp.check((select size_bytes = 2048 and mime_type = 'application/pdf' from public.job_files), 'file size and type come from storage');
+select pg_temp.refused($$insert into public.job_files (job_id, kind, name, storage_path, uploaded_by)
+  values ('11111111-1111-1111-1111-111111111111', 'bid', 'ghost', '11111111-1111-1111-1111-111111111111/ghost.pdf', auth.uid())$$, 'file row needs a stored file');
+select pg_temp.refused($$insert into public.job_files (job_id, kind, name, storage_path, uploaded_by, size_bytes)
+  values ('11111111-1111-1111-1111-111111111111', 'bid', 'x', '11111111-1111-1111-1111-111111111111/a.pdf', auth.uid(), 1)$$, 'file size cannot be set by hand');
+select pg_temp.refused($$update public.jobs set created_by = '00000000-0000-0000-0000-0000000000e1'$$, 'job creator cannot be rewritten');
+select pg_temp.refused($$update public.jobs set created_at = '2000-01-01'$$, 'job timestamps cannot be rewritten');
+select pg_temp.refused($$update public.jobs set notes = repeat('x', 5000)$$, 'over-long notes are refused');
+select pg_temp.refused($$insert into public.job_members (job_id, user_id, role, added_by) values ('11111111-1111-1111-1111-111111111111', '00000000-0000-0000-0000-0000000000e1', 'viewer', '00000000-0000-0000-0000-0000000000a1')$$, 'added_by cannot be spoofed');
+select pg_temp.check((select added_by = '00000000-0000-0000-0000-0000000000b1' from public.job_members where user_id = '00000000-0000-0000-0000-0000000000c1'), 'added_by records the real person');
+select pg_temp.refused($$select public.email_is_allowed('anyone@innocean.eu')$$, 'signed-in people cannot query the sign-in allowlist');
 select pg_temp.refused($$insert into public.job_files (job_id, kind, name, storage_path, uploaded_by)
   values ('11111111-1111-1111-1111-111111111111', 'bid', 'x', 'not-the-job/x.pdf', auth.uid())$$, 'file must sit in its job folder');
 
@@ -100,13 +128,12 @@ reset role;
 -- Creative --------------------------------------------------------------------
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000d1', false);
 set role authenticated;
+insert into storage.objects (bucket_id, name, metadata) values ('job-files', '11111111-1111-1111-1111-111111111111/script.pdf', '{"size": 10, "mimetype": "application/pdf"}');
 insert into public.job_files (job_id, kind, name, storage_path, uploaded_by)
 values ('11111111-1111-1111-1111-111111111111', 'script', 'Script v2.pdf', '11111111-1111-1111-1111-111111111111/script.pdf', auth.uid());
 select pg_temp.check((select count(*) = 2 from public.job_files), 'creative uploads a script');
 select pg_temp.refused($$insert into public.job_files (job_id, kind, name, storage_path, uploaded_by) values ('11111111-1111-1111-1111-111111111111', 'bid', 'b', '11111111-1111-1111-1111-111111111111/b.pdf', auth.uid())$$, 'creative cannot upload a bid');
 select pg_temp.refused($$delete from public.job_files$$, 'creative cannot delete files');
-insert into storage.objects (bucket_id, name) values ('job-files', '11111111-1111-1111-1111-111111111111/script.pdf');
-select pg_temp.check(true, 'creative can store a file in the job folder');
 reset role;
 
 -- Outsider (allowed domain, not on the job) ------------------------------------
@@ -119,6 +146,15 @@ select pg_temp.check((select count(*) = 0 from storage.objects), 'outsider sees 
 select pg_temp.refused($$insert into storage.objects (bucket_id, name) values ('job-files', '11111111-1111-1111-1111-111111111111/evil.pdf')$$, 'outsider cannot store files in the job');
 select pg_temp.refused($$insert into storage.objects (bucket_id, name) values ('job-files', 'not-a-uuid/evil.pdf')$$, 'odd storage paths are refused');
 select pg_temp.refused($$insert into public.jobs (title, created_by) values ('Spoof', '00000000-0000-0000-0000-0000000000b1')$$, 'cannot create a job in someone else''s name');
+reset role;
+
+-- Creator removed from the team -------------------------------------------------
+reset role;
+insert into public.job_members (job_id, user_id, role) values ('11111111-1111-1111-1111-111111111111', '00000000-0000-0000-0000-0000000000a1', 'producer');
+delete from public.job_members where job_id = '11111111-1111-1111-1111-111111111111' and user_id = '00000000-0000-0000-0000-0000000000b1';
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
+set role authenticated;
+select pg_temp.check((select count(*) = 0 from public.jobs), 'creator removed from the team no longer sees the job');
 reset role;
 
 -- Admin (Head of Production) ----------------------------------------------------

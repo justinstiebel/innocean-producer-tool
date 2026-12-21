@@ -210,6 +210,73 @@ export function storagePath(jobId: string, fileId: string, name: string): string
 
 export const MAX_FILE_BYTES = 100 * 1024 * 1024;
 
+// The only file types the app accepts, by extension, with the content
+// type they are stored as. Keep in step with the bucket's
+// allowed_mime_types (supabase/migrations/*_security_hardening.sql).
+// HTML, SVG and scripts are never accepted.
+export const FILE_TYPES: Record<string, string> = {
+  pdf: "application/pdf",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  txt: "text/plain",
+  csv: "text/csv",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  heic: "image/heic",
+  mp4: "video/mp4",
+  m4v: "video/mp4",
+  mov: "video/quicktime",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  m4a: "audio/mp4",
+  zip: "application/zip",
+};
+
+export const ACCEPTED_EXTENSIONS = Object.keys(FILE_TYPES).map((e) => `.${e}`).join(",");
+
+export function fileExtension(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? "";
+  const dot = base.lastIndexOf(".");
+  return dot > 0 ? base.slice(dot + 1).toLowerCase() : "";
+}
+
+// Checks the first bytes of a file against what its extension claims,
+// so a renamed HTML page or program is not accepted as a PDF.
+export function contentMatchesExtension(ext: string, head: Uint8Array): boolean {
+  const starts = (...sig: number[]) => sig.every((b, i) => head[i] === b);
+  const ascii = (from: number, text: string) =>
+    [...text].every((c, i) => head[from + i] === c.charCodeAt(0));
+  const ole = () => starts(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1);
+  const zip = () => starts(0x50, 0x4b, 0x03, 0x04) || starts(0x50, 0x4b, 0x05, 0x06);
+  const isoMedia = () => ascii(4, "ftyp");
+
+  switch (ext) {
+    case "pdf": return ascii(0, "%PDF-");
+    case "doc": case "xls": case "ppt": return ole();
+    case "docx": case "xlsx": case "pptx": case "zip": return zip();
+    case "png": return starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+    case "jpg": case "jpeg": return starts(0xff, 0xd8, 0xff);
+    case "webp": return ascii(0, "RIFF") && ascii(8, "WEBP");
+    case "wav": return ascii(0, "RIFF") && ascii(8, "WAVE");
+    case "heic": case "mp4": case "m4v": case "mov": case "m4a":
+      return isoMedia() || (ext === "mov" && (ascii(4, "moov") || ascii(4, "wide") || ascii(4, "mdat")));
+    case "mp3": return ascii(0, "ID3") || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0);
+    case "txt": case "csv": {
+      // Plain text: no NUL bytes and nothing that looks like markup.
+      if (head.includes(0)) return false;
+      const text = new TextDecoder().decode(head).trimStart().toLowerCase();
+      return !/^<(!doctype|html|svg|script|\?xml)/.test(text);
+    }
+    default: return false;
+  }
+}
+
 export function formatBytes(bytes: number | null): string {
   if (bytes == null) return "";
   if (bytes < 1024) return `${bytes} B`;
@@ -300,8 +367,17 @@ export function describeAudit(entry: Pick<AuditRow, "action" | "entity" | "detai
   return `${entry.action} ${entry.entity}`;
 }
 
-// Only same-site paths are allowed after login.
+// Only same-site paths are allowed after login. Browsers drop tabs and
+// newlines from URLs, so "/\t/evil.com" would become "//evil.com".
 export function safeNextPath(next: string | null | undefined): string {
-  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return "/jobs";
-  return next;
+  if (!next || next.length > 512) return "/jobs";
+  if (/[\u0000-\u001f\u007f\\]/.test(next)) return "/jobs";
+  if (!next.startsWith("/") || next.startsWith("//")) return "/jobs";
+  try {
+    const url = new URL(next, "https://app.invalid");
+    if (url.origin !== "https://app.invalid") return "/jobs";
+    return `${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return "/jobs";
+  }
 }

@@ -2,9 +2,9 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
-import { recordFile } from "@/app/jobs/actions";
-import { FILE_KIND_LABELS, MAX_FILE_BYTES, formatBytes, storagePath } from "@/lib/domain";
+import { createUploadClient } from "@/lib/supabase/client";
+import { prepareUpload, recordFile } from "@/app/jobs/actions";
+import { FILE_KIND_LABELS, MAX_FILE_BYTES, formatBytes } from "@/lib/domain";
 import type { FileKind } from "@/lib/database.types";
 
 // Files go straight from the browser to private storage, then get
@@ -25,21 +25,24 @@ export function FileUpload({ jobId, kinds }: { jobId: string; kinds: FileKind[] 
 
     setBusy(true);
     setMessage({});
-    const supabase = createClient();
+    const storage = createUploadClient().storage.from("job-files");
     const done: string[] = [];
     for (const file of files) {
-      const id = crypto.randomUUID();
-      const path = storagePath(jobId, id, file.name);
-      const { error } = await supabase.storage
-        .from("job-files")
-        .upload(path, file, { contentType: file.type || undefined, upsert: false });
+      // The server checks permission, type and size, then issues a
+      // one-time upload link; it checks the content again afterwards.
+      const ticket = await prepareUpload({ jobId, kind, name: file.name, size: file.size });
+      if (ticket.error || !ticket.path || !ticket.token || !ticket.id) {
+        setBusy(false);
+        return setMessage({ error: ticket.error ?? `Couldn't upload ${file.name}.` });
+      }
+      const { error } = await storage.uploadToSignedUrl(ticket.path, ticket.token, file, {
+        contentType: ticket.contentType,
+      });
       if (error) {
         setBusy(false);
-        return setMessage({ error: `Couldn't upload ${file.name}: ${error.message}` });
+        return setMessage({ error: `Couldn't upload ${file.name}. Check the file type and size, then try again.` });
       }
-      const result = await recordFile({
-        id, jobId, kind, name: file.name, path, size: file.size, mimeType: file.type,
-      });
+      const result = await recordFile({ id: ticket.id, jobId, kind, name: file.name, path: ticket.path });
       if (result.error) {
         setBusy(false);
         return setMessage({ error: result.error });
