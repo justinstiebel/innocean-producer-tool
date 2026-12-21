@@ -524,3 +524,28 @@ fieldset.checks legend { font-size: 13px; font-weight: 500; margin-bottom: 6px; 
 .warn-text { color: var(--warn); }
 table.admin-jobs td { vertical-align: middle; }
 table.admin-jobs select { height: 32px; font-size: 13px; }
+dl.role-guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 0; }
+dl.role-guide dt { font-size: 13px; font-weight: 500; }
+dl.role-guide dd { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+
+/* Job overview */
+.highlights { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.highlight { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--raised); color: inherit; text-decoration: none; transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease); }
+.highlight:hover { border-color: var(--border-strong); box-shadow: var(--shadow); }
+.highlight-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--faint); text-transform: uppercase; letter-spacing: 0.05em; }
+.highlight-value { font-size: 18px; font-weight: 600; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.highlight-sub { font-size: 13px; color: var(--muted); }
+.highlight.tone-good { box-shadow: inset 3px 0 0 var(--good); }
+.highlight.tone-warn { box-shadow: inset 3px 0 0 var(--warn); }
+.highlight.tone-bad { box-shadow: inset 3px 0 0 var(--bad); }
+.highlight.tone-bad .highlight-sub { color: var(--bad); }
+.overview-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 16px; }
+@media (max-width: 900px) { .overview-grid { grid-template-columns: minmax(0, 1fr); } }
+.panel { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--raised); min-width: 0; }
+.panel-head { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 16px 6px; }
+.panel-head h2 { font-size: 15px; margin: 0; }
+.panel-foot { padding: 0 16px 14px; margin: 0; }
+.team-strip { list-style: none; margin: 0; padding: 4px 8px 10px; display: grid; gap: 2px; }
+.team-strip li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: center; padding: 6px 8px; }
+.activity.compact { padding: 0 16px 12px; }
+.activity.compact li { font-size: 13px; }

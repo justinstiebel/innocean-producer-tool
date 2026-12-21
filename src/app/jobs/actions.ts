@@ -122,7 +122,7 @@ export async function addMember(_prev: FormState, form: FormData): Promise<FormS
       if (/duplicate key/i.test(error.message)) return { error: `${label} is already on this job.` };
       return { error: dbError(error.message, { action: "addMember", user: profile.id, job: jobId.data }) };
     }
-    revalidatePath(`/jobs/${jobId.data}`);
+    revalidatePath(`/jobs/${jobId.data}`, "layout");
     return { ok: `Added ${label}.` };
   }
 
@@ -131,7 +131,7 @@ export async function addMember(_prev: FormState, form: FormData): Promise<FormS
     if (/duplicate key/i.test(error.message)) return { error: `${label} is already invited.` };
     return { error: dbError(error.message, { action: "invite", user: profile.id, job: jobId.data }) };
   }
-  revalidatePath(`/jobs/${jobId.data}`);
+  revalidatePath(`/jobs/${jobId.data}`, "layout");
   return { ok: `Added ${label}. They'll see the job the first time they sign in.` };
 }
 
@@ -139,13 +139,13 @@ export async function removeInvite(form: FormData) {
   const { supabase, profile, limited } = await signedInWriter();
   const jobId = uuid.parse(form.get("job_id"));
   const personId = uuid.parse(form.get("person_id"));
-  if (limited) redirect(`/jobs/${jobId}?error=team`);
+  if (limited) redirect(`/jobs/${jobId}/team?error=team`);
   const { error } = await supabase.from("job_invites").delete().eq("job_id", jobId).eq("person_id", personId);
   if (error) {
     dbError(error.message, { action: "removeInvite", user: profile.id, job: jobId });
-    redirect(`/jobs/${jobId}?error=team`);
+    redirect(`/jobs/${jobId}/team?error=team`);
   }
-  revalidatePath(`/jobs/${jobId}`);
+  revalidatePath(`/jobs/${jobId}`, "layout");
 }
 
 export async function changeMemberRole(form: FormData) {
@@ -153,7 +153,7 @@ export async function changeMemberRole(form: FormData) {
   const jobId = uuid.parse(form.get("job_id"));
   const userId = uuid.parse(form.get("user_id"));
   const role = z.enum(ROLES as [JobRole, ...JobRole[]]).parse(form.get("role"));
-  if (limited) redirect(`/jobs/${jobId}?error=team`);
+  if (limited) redirect(`/jobs/${jobId}/team?error=team`);
 
   const { data, error } = await supabase
     .from("job_members")
@@ -163,16 +163,16 @@ export async function changeMemberRole(form: FormData) {
     .select("user_id");
   if (error || !data?.length) {
     if (!data?.length) logSecurityEvent("access.denied", { action: "changeMemberRole", user: profile.id, job: jobId });
-    redirect(`/jobs/${jobId}?error=team`);
+    redirect(`/jobs/${jobId}/team?error=team`);
   }
-  revalidatePath(`/jobs/${jobId}`);
+  revalidatePath(`/jobs/${jobId}`, "layout");
 }
 
 export async function removeMember(form: FormData) {
   const { supabase, profile, limited } = await signedInWriter();
   const jobId = uuid.parse(form.get("job_id"));
   const userId = uuid.parse(form.get("user_id"));
-  if (limited) redirect(`/jobs/${jobId}?error=team`);
+  if (limited) redirect(`/jobs/${jobId}/team?error=team`);
 
   const { data, error } = await supabase
     .from("job_members")
@@ -182,9 +182,9 @@ export async function removeMember(form: FormData) {
     .select("user_id");
   if (error || !data?.length) {
     if (!data?.length) logSecurityEvent("access.denied", { action: "removeMember", user: profile.id, job: jobId });
-    redirect(`/jobs/${jobId}?error=team`);
+    redirect(`/jobs/${jobId}/team?error=team`);
   }
-  revalidatePath(`/jobs/${jobId}`);
+  revalidatePath(`/jobs/${jobId}`, "layout");
 }
 
 const BAD_UPLOAD = "That upload didn't look right. Try again.";
@@ -318,13 +318,13 @@ export async function deleteFile(form: FormData) {
   const { supabase, profile, limited } = await signedInWriter();
   const fileId = uuid.parse(form.get("file_id"));
   const jobId = uuid.parse(form.get("job_id"));
-  if (limited) redirect(`/jobs/${jobId}?error=file`);
+  if (limited) redirect(`/jobs/${jobId}/files?error=file`);
 
   const { data, error } = await supabase.from("job_files").delete().eq("id", fileId).select("storage_path");
   if (error || !data?.length) {
     logSecurityEvent("access.denied", { action: "deleteFile", user: profile.id, job: jobId });
-    redirect(`/jobs/${jobId}?error=file`);
+    redirect(`/jobs/${jobId}/files?error=file`);
   }
   await supabase.storage.from("job-files").remove(data.map((d) => d.storage_path));
-  revalidatePath(`/jobs/${jobId}`);
+  revalidatePath(`/jobs/${jobId}`, "layout");
 }

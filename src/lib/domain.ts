@@ -509,7 +509,7 @@ export function nextStep(input: {
   const brief = (k: "creative_brief" | "production_brief") => (input.briefs ?? []).includes(k);
   const base = `/jobs/${input.jobId}`;
   if (input.teamSize < 2)
-    return { text: "Bring in account and creatives so everyone works from the same job.", action: "Add the team", href: `${base}#team` };
+    return { text: "Bring in account and creatives so everyone works from the same job.", action: "Add the team", href: `${base}/team` };
   if (!has(["creative_brief", "script"]) && !brief("creative_brief"))
     return { text: "Start with the agency's creative brief or script.", action: "Add the brief", href: `${base}/briefs` };
   if (!has(["production_brief"]) && !brief("production_brief"))

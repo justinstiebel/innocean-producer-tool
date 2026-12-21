@@ -1,40 +1,69 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, FileText, History, SlidersHorizontal, Trash2, Users } from "lucide-react";
+import {
+  ArrowRight,
+  BadgeCheck,
+  CalendarDays,
+  Clapperboard,
+  ClipboardList,
+  History,
+  ReceiptText,
+  SlidersHorizontal,
+  Trash2,
+  Wallet,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { JobForm } from "@/components/JobForm";
-import { AddMemberForm } from "@/components/AddMemberForm";
-import { FileUpload } from "@/components/FileUpload";
-import { Accordion, Section } from "@/components/Section";
-import { RoleSelect } from "@/components/RoleSelect";
+import { Accordion } from "@/components/Section";
 import { requireUser } from "@/lib/session";
 import {
   BIDDING_LABELS,
-  COST_APPROVAL_LABELS,
-  FILE_KIND_LABELS,
-  FILE_STAGES,
   ROLE_LABELS,
   STATUS_LABELS,
   canDeleteJob,
   canEditJob,
+  canSeeCosts,
   describeAudit,
-  formatBytes,
   formatDateTime,
   formatMoney,
   initials,
   nextStep,
   personName,
-  uploadableKinds,
 } from "@/lib/domain";
-import type { AuditRow, BriefKind, JobFileRow, JobInviteRow, JobMemberRow, JobRow, PersonRow, ProfileRow } from "@/lib/database.types";
-import { changeMemberRole, deleteFile, deleteJob, removeInvite, removeMember, updateJob } from "../actions";
+import { bottomLine, compareBids, type BidInput } from "@/lib/costs";
+import { formatWhen } from "@/lib/timings";
+import { buyoutStatus, todayIso } from "@/lib/buyouts";
+import type {
+  AgencyCostRow,
+  AuditRow,
+  BidLineRow,
+  BidRow,
+  BriefKind,
+  BuyoutRow,
+  CostCategory,
+  FileKind,
+  JobMemberRow,
+  JobRow,
+  PersonRow,
+  ProfileRow,
+  TimingRow,
+} from "@/lib/database.types";
+import { deleteJob, updateJob } from "../actions";
 
 // Signed-in, per-person page: allowed to wait for data before showing.
 export const instant = false;
 
 const ERRORS: Record<string, string> = {
   delete: "The job couldn’t be deleted.",
-  team: "That team change wasn’t allowed. A job needs at least one producer.",
-  file: "That file couldn’t be deleted.",
+};
+
+type Tone = "good" | "warn" | "bad" | "none";
+type Card = { href: string; icon: LucideIcon; label: string; value: string; sub?: string; tone?: Tone };
+
+const BRIEF_SHORT: Record<BriefKind, string> = {
+  client_brief: "Client",
+  creative_brief: "Creative",
+  production_brief: "Production",
 };
 
 export default async function JobPage({
@@ -46,284 +75,306 @@ export default async function JobPage({
 }) {
   const { id } = await params;
   const { error } = await searchParams;
-  const { supabase, profile } = await requireUser();
-
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const { supabase, profile } = await requireUser();
+  const now = new Date().toISOString();
 
-  const { data: jobData } = await supabase.from("jobs").select("*").eq("id", id).maybeSingle();
-  if (!jobData) notFound();
-  const job = jobData as JobRow;
-
+  // One round of queries. Cost tables come back empty for people who
+  // may not see costs; the database decides that.
   const [
+    { data: jobData },
     { data: membersData },
-    { data: filesData },
+    { count: inviteCount },
     { data: auditData },
     { data: briefData },
-    { count: bidCount },
-    { data: inviteData },
-    { data: directoryData },
+    { data: bidData },
+    { data: lineData },
+    { data: costData },
+    { data: nextData },
+    { data: treatmentData },
+    { data: buyoutData },
+    { data: fileData },
   ] = await Promise.all([
+    supabase.from("jobs").select("*").eq("id", id).maybeSingle(),
     supabase.from("job_members").select("*").eq("job_id", id).order("created_at"),
-    supabase.from("job_files").select("*").eq("job_id", id).order("created_at", { ascending: false }),
+    supabase.from("job_invites").select("person_id", { count: "exact", head: true }).eq("job_id", id),
     supabase.from("audit_log").select("*").eq("job_id", id).order("created_at", { ascending: false }).limit(30),
-    supabase.from("briefs").select("kind").eq("job_id", id),
-    supabase.from("bids").select("id", { count: "exact", head: true }).eq("job_id", id),
-    supabase.from("job_invites").select("*").eq("job_id", id).order("created_at"),
-    supabase.from("people").select("*").order("full_name").limit(1000),
+    supabase.from("briefs").select("kind, version").eq("job_id", id),
+    supabase.from("bids").select("*").eq("job_id", id).order("created_at"),
+    supabase.from("bid_lines").select("*").eq("job_id", id),
+    supabase.from("agency_costs").select("*").eq("job_id", id),
+    supabase.from("timings").select("*").eq("job_id", id).gte("starts_at", now).order("starts_at").limit(1),
+    supabase.from("treatments").select("id, summary").eq("job_id", id),
+    supabase.from("buyouts").select("starts_on, ends_on").eq("job_id", id),
+    supabase.from("job_files").select("kind").eq("job_id", id),
   ]);
-  const directoryRows = (directoryData ?? []) as PersonRow[];
-  const personById = new Map(directoryRows.map((p) => [p.id, p]));
-  const invites = ((inviteData ?? []) as JobInviteRow[]).map((i) => ({ ...i, person: personById.get(i.person_id) }));
+  if (!jobData) notFound();
+  const job = jobData as JobRow;
   const members = (membersData ?? []) as JobMemberRow[];
-  const files = (filesData ?? []) as JobFileRow[];
   const audit = (auditData ?? []) as AuditRow[];
+  const briefs = (briefData ?? []) as { kind: BriefKind; version: number }[];
+  const bids = (bidData ?? []) as BidRow[];
+  const lines = (lineData ?? []) as BidLineRow[];
+  const agencyCosts = (costData ?? []) as AgencyCostRow[];
+  const next = ((nextData ?? []) as TimingRow[])[0];
+  const treatments = (treatmentData ?? []) as { id: string; summary: unknown }[];
+  const fileKinds = ((fileData ?? []) as { kind: FileKind }[]).map((f) => f.kind);
+  const buyouts = (buyoutData ?? []) as Pick<BuyoutRow, "starts_on" | "ends_on">[];
 
-  // Names for team, uploads and activity.
-  const ids = new Set<string>();
-  members.forEach((m) => ids.add(m.user_id));
-  files.forEach((f) => f.uploaded_by && ids.add(f.uploaded_by));
+  // Names for the team strip and activity.
+  const ids = new Set<string>(members.map((m) => m.user_id));
   audit.forEach((a) => {
     if (a.actor) ids.add(a.actor);
     const uid = (a.details as Record<string, unknown>)?.user_id;
     if (typeof uid === "string") ids.add(uid);
   });
-  const { data: peopleData } = ids.size
-    ? await supabase.from("profiles").select("*").in("id", [...ids])
-    : { data: [] };
-  // Names saved in the people list fill in for accounts without one.
-  const savedName = new Map(directoryRows.filter((d) => d.user_id && d.full_name).map((d) => [d.user_id!, d.full_name!]));
+  const [{ data: peopleData }, { data: savedData }] = ids.size
+    ? await Promise.all([
+        supabase.from("profiles").select("*").in("id", [...ids]),
+        supabase.from("people").select("user_id, full_name, title").in("user_id", [...ids]),
+      ])
+    : [{ data: [] }, { data: [] }];
+  const saved = new Map(((savedData ?? []) as Pick<PersonRow, "user_id" | "full_name" | "title">[]).map((s) => [s.user_id!, s]));
   const people = new Map(
-    ((peopleData ?? []) as ProfileRow[]).map((p) => [p.id, p.full_name ? p : { ...p, full_name: savedName.get(p.id) ?? null }]),
+    ((peopleData ?? []) as ProfileRow[]).map((p) => [p.id, p.full_name ? p : { ...p, full_name: saved.get(p.id)?.full_name ?? null }]),
   );
   const names = Object.fromEntries([...people].map(([k, p]) => [k, personName(p)]));
 
   const myRole = members.find((m) => m.user_id === profile.id)?.role ?? null;
   const viewer = { role: myRole, isAdmin: profile.is_admin };
   const editable = canEditJob(viewer);
-  const kinds = uploadableKinds(viewer);
-  const step = nextStep({ jobId: job.id, canEdit: editable, teamSize: members.length, kinds: files.map((f) => f.kind),
-    briefs: ((briefData ?? []) as { kind: BriefKind }[]).map((b) => b.kind),
-    bids: bidCount ?? 0,
+  const costs = canSeeCosts(viewer);
+  const step = nextStep({
+    jobId: job.id,
+    canEdit: editable,
+    teamSize: members.length + (inviteCount ?? 0),
+    kinds: fileKinds,
+    briefs: briefs.map((b) => b.kind),
+    bids: bids.length,
   });
   const meta = [job.job_number, job.client, job.campaign].filter(Boolean) as string[];
+  const money = (n: number | null) => formatMoney(n, job.currency);
+  const base = `/jobs/${job.id}`;
+
+  // ---- Highlights: one card per area, only what needs attention ----------
+  const cards: Card[] = [];
+
+  if (costs) {
+    const inputs: BidInput[] = bids.map((b) => ({
+      id: b.id,
+      vendor: b.vendor,
+      status: b.status,
+      lines: Object.fromEntries(lines.filter((l) => l.bid_id === b.id).map((l) => [l.category, Number(l.amount_net)])) as Partial<
+        Record<CostCategory, number>
+      >,
+    }));
+    const summaries = compareBids(inputs, { budgetTarget: job.budget_target_net }).bids.filter((s) => s.total > 0);
+    const line = bottomLine(summaries, agencyCosts.map((c) => Number(c.amount_net)), job.budget_target_net);
+    if (line) {
+      const over = line.difference != null && line.difference < 0;
+      cards.push({
+        href: `${base}/bids#bottom-line`,
+        icon: Wallet,
+        label: "Bottom line",
+        value: money(line.total),
+        sub:
+          line.difference == null
+            ? line.productionLabel
+            : `${money(Math.abs(line.difference))} ${over ? "over" : "under"} the ${money(line.budgetTarget)} budget`,
+        tone: line.difference == null ? "none" : over ? "bad" : "good",
+      });
+    } else {
+      cards.push({ href: `${base}#details`, icon: Wallet, label: "Budget", value: money(job.budget_target_net), sub: "No bids yet", tone: "none" });
+    }
+
+    const awarded = bids.find((b) => b.status === "awarded");
+    const received = bids.filter((b) => b.status !== "invited" && b.status !== "declined").length;
+    const waiting = bids.filter((b) => b.status === "invited").length;
+    cards.push({
+      href: `${base}/bids`,
+      icon: ReceiptText,
+      label: "Bids",
+      value: awarded ? awarded.vendor : bids.length ? `${received} received` : "None yet",
+      sub: awarded ? "Awarded" : waiting ? `Waiting for ${waiting}` : BIDDING_LABELS[job.bidding_mode],
+      tone: awarded ? "good" : "none",
+    });
+  }
+
+  cards.push({
+    href: `${base}/timings`,
+    icon: CalendarDays,
+    label: "Next date",
+    value: next ? next.title : "Nothing planned",
+    sub: next ? formatWhen(next.starts_at, next.ends_at, next.all_day) : editable ? "Add the first date" : undefined,
+    tone: "none",
+  });
+
+  const latest = new Map<BriefKind, number>();
+  briefs.forEach((b) => latest.set(b.kind, Math.max(latest.get(b.kind) ?? 0, b.version)));
+  const missing = (["creative_brief", "production_brief"] as BriefKind[]).filter((k) => !latest.has(k));
+  cards.push({
+    href: `${base}/briefs`,
+    icon: ClipboardList,
+    label: "Briefs",
+    value: latest.size ? [...latest].map(([k, v]) => `${BRIEF_SHORT[k]} v${v}`).join(" · ") : "None yet",
+    sub: missing.length ? `Missing: ${missing.map((k) => BRIEF_SHORT[k].toLowerCase()).join(" and ")} brief` : "All in",
+    tone: missing.length ? "warn" : "good",
+  });
+
+  if (treatments.length) {
+    const summarised = treatments.filter((t) => t.summary).length;
+    cards.push({
+      href: `${base}/treatments`,
+      icon: Clapperboard,
+      label: "Treatments",
+      value: `${treatments.length} in`,
+      sub: summarised === treatments.length ? "All summarised" : `${treatments.length - summarised} to summarise`,
+      tone: "none",
+    });
+  }
+
+  if (costs && buyouts.length) {
+    const today = todayIso();
+    const urgent = buyouts.filter((b) => ["due", "soon"].includes(buyoutStatus(b, today))).length;
+    cards.push({
+      href: `${base}/buyouts`,
+      icon: BadgeCheck,
+      label: "Buyouts",
+      value: urgent ? `${urgent} running out` : `${buyouts.length} running`,
+      sub: urgent ? "Within 90 days" : "Nothing ends soon",
+      tone: urgent ? "warn" : "good",
+    });
+  }
 
   return (
-    <>
-      <div className="stack-lg">
-        {/* 1. Where the job stands */}
-        <div className="stack" id="overview" style={{ scrollMarginTop: 72 }}>
-          <div className="page-head">
-            <div className="spread">
-              <h1>{job.title}</h1>
-              <span className={`status ${job.status}`}>{STATUS_LABELS[job.status]}</span>
-            </div>
-            <div className="meta">
-              {meta.length ? meta.map((m, i) => <span key={i} className={i ? "dot-sep" : undefined}>{m}</span>) : <span>No job number yet</span>}
-            </div>
-          </div>
-
-          {error && ERRORS[error] && <p className="notice error" role="alert">{ERRORS[error]}</p>}
-
-          {step && (
-            <div className="next-step">
-              <span className="label">Next</span>
-              <span className="muted" style={{ flex: 1 }}>{step.text}</span>
-              <Link href={step.href}>
-                {step.action}
-                <ArrowRight size={14} aria-hidden="true" />
-              </Link>
-            </div>
-          )}
-
-          <div className="section-body">
-            <dl className="facts">
-              <div><dt>Budget target (net)</dt><dd>{formatMoney(job.budget_target_net, job.currency)}</dd></div>
-              <div><dt>Bidding</dt><dd>{BIDDING_LABELS[job.bidding_mode]}</dd></div>
-              <div><dt>Cost approval</dt><dd>{COST_APPROVAL_LABELS[job.cost_approval]}</dd></div>
-              <div><dt>Your role</dt><dd>{myRole ? ROLE_LABELS[myRole] : profile.is_admin ? "Head of Production" : "–"}</dd></div>
-            </dl>
-          </div>
+    <div className="stack-lg">
+      <div className="page-head">
+        <div className="spread">
+          <h1>{job.title}</h1>
+          <span className={`status ${job.status}`}>{STATUS_LABELS[job.status]}</span>
         </div>
-
-        {/* 2. Who works on it */}
-        <Section
-          id="team"
-          icon={Users}
-          title="Team"
-          description={editable ? "Who can see this job, and what they can do." : "Who works on this job."}
-          aside={<span className="faint small">{members.length + invites.length} {members.length + invites.length === 1 ? "person" : "people"}</span>}
-        >
-          <div className="section-body">
-            <ul className="people">
-              {members.map((m) => {
-                const p = people.get(m.user_id);
-                return (
-                  <li key={m.user_id} className="person">
-                    <span className="avatar" aria-hidden="true">{initials(p)}</span>
-                    <span className="person-name">
-                      <strong>{personName(p)}</strong>
-                      {p?.full_name && <span>{p.email}</span>}
-                    </span>
-                    {editable ? (
-                      <form action={changeMemberRole} className="row role-form" style={{ gap: 6, flexWrap: "nowrap" }}>
-                        <input type="hidden" name="job_id" value={job.id} />
-                        <input type="hidden" name="user_id" value={m.user_id} />
-                        <RoleSelect role={m.role} label={`Role for ${personName(p)}`} />
-                        <noscript><button type="submit" className="quiet">Save</button></noscript>
-                      </form>
-                    ) : (
-                      <span className="tag">{ROLE_LABELS[m.role]}</span>
-                    )}
-                    {editable ? (
-                      <form action={removeMember} className="remove-form">
-                        <input type="hidden" name="job_id" value={job.id} />
-                        <input type="hidden" name="user_id" value={m.user_id} />
-                        <button type="submit" className="quiet danger" aria-label={`Remove ${personName(p)}`}>Remove</button>
-                      </form>
-                    ) : <span />}
-                  </li>
-                );
-              })}
-              {invites.map((i) => {
-                const label = i.person?.full_name || i.person?.email || "Invited person";
-                return (
-                  <li key={i.person_id} className="person invited">
-                    <span className="avatar" aria-hidden="true">{label.slice(0, 1).toUpperCase()}</span>
-                    <span className="person-name">
-                      <strong>{label}</strong>
-                      <span>{i.person?.full_name ? `${i.person.email} · ` : ""}Hasn’t signed in yet</span>
-                    </span>
-                    <span className="tag">{ROLE_LABELS[i.role]}</span>
-                    {editable ? (
-                      <form action={removeInvite} className="remove-form">
-                        <input type="hidden" name="job_id" value={job.id} />
-                        <input type="hidden" name="person_id" value={i.person_id} />
-                        <button type="submit" className="quiet danger" aria-label={`Remove ${label}`}>Remove</button>
-                      </form>
-                    ) : <span />}
-                  </li>
-                );
-              })}
-            </ul>
-            {editable && (
-              <div className="inset">
-                <AddMemberForm
-                  jobId={job.id}
-                  directory={directoryRows
-                    .filter((p) => !members.some((m) => m.user_id === p.user_id) && !invites.some((i) => i.person_id === p.id))
-                    .map((p) => ({ email: p.email, name: p.full_name, title: p.title, company: p.company }))}
-                />
-              </div>
-            )}
-          </div>
-        </Section>
-
-        {/* 3. The material, grouped by stage of the job */}
-        <Section
-          id="files"
-          icon={FileText}
-          title="Files"
-          description="Briefs first, then bids and treatments, then production paperwork."
-          aside={<span className="faint small">{files.length} {files.length === 1 ? "file" : "files"}</span>}
-        >
-          <div className="section-body">
-            {FILE_STAGES.map((stage) => {
-              const inStage = files.filter((f) => stage.kinds.includes(f.kind));
-              return (
-                <div key={stage.key} className="file-group">
-                  <div className="file-group-head">
-                    <h3>{stage.title}</h3>
-                    <span>{inStage.length ? `${inStage.length} ${inStage.length === 1 ? "file" : "files"}` : stage.hint}</span>
-                  </div>
-                  {inStage.length === 0 ? (
-                    <p className="file-empty">Nothing here yet.</p>
-                  ) : (
-                    <ul className="file-list">
-                      {inStage.map((f) => (
-                        <li key={f.id} className="file-row">
-                          <span className="file-name">
-                            <FileText size={16} strokeWidth={1.5} aria-hidden="true" />
-                            <a href={`/jobs/${job.id}/files/${f.id}`}>{f.name}</a>
-                            <span className="tag">{FILE_KIND_LABELS[f.kind]}</span>
-                          </span>
-                          <span className="file-meta">
-                            {formatDateTime(f.created_at)}
-                            {f.uploaded_by && <> · {names[f.uploaded_by] ?? "Someone"}</>}
-                            {f.size_bytes != null && <> · {formatBytes(f.size_bytes)}</>}
-                          </span>
-                          {editable ? (
-                            <form action={deleteFile}>
-                              <input type="hidden" name="file_id" value={f.id} />
-                              <input type="hidden" name="job_id" value={job.id} />
-                              <button type="submit" className="quiet danger" aria-label={`Delete ${f.name}`}>Delete</button>
-                            </form>
-                          ) : <span />}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              );
-            })}
-            {kinds.length > 0 && (
-              <div className="inset">
-                <FileUpload jobId={job.id} kinds={kinds} />
-              </div>
-            )}
-          </div>
-        </Section>
-
-        {/* 4. Folded: settings, history, rare actions */}
-        <div className="accordion-stack">
-          <Accordion
-            id="details"
-            icon={SlidersHorizontal}
-            title="Job details"
-            summary={editable ? "Title, client, budget, status, notes" : "Read only"}
-          >
-            <JobForm action={updateJob} job={job} submitLabel="Save changes" winLabel="Lock it in" mode="edit" readOnly={!editable} />
-          </Accordion>
-
-          <Accordion
-            id="activity"
-            icon={History}
-            title="Activity"
-            summary={audit[0] ? `Last: ${formatDateTime(audit[0].created_at)}` : "Nothing yet"}
-          >
-            {audit.length === 0 ? (
-              <p className="muted">Nothing yet.</p>
-            ) : (
-              <ul className="activity">
-                {audit.map((a) => (
-                  <li key={a.id}>
-                    <time dateTime={a.created_at}>{formatDateTime(a.created_at)}</time>
-                    <span>
-                      <strong style={{ fontWeight: 500 }}>{a.actor ? names[a.actor] ?? "Someone" : "System"}</strong>{" "}
-                      {describeAudit(a, names)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Accordion>
-
-          {canDeleteJob(viewer) && (
-            <Accordion id="delete" icon={Trash2} title="Delete this job" summary="Only Head of Production">
-              <form action={deleteJob} className="spread">
-                <input type="hidden" name="id" value={job.id} />
-                <p className="muted small" style={{ maxWidth: 440 }}>
-                  Deletes the job, its team and its files. The activity log keeps a record.
-                </p>
-                <button type="submit" className="danger">
-                  <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
-                  Delete job
-                </button>
-              </form>
-            </Accordion>
-          )}
+        <div className="meta">
+          {meta.length ? meta.map((m, i) => <span key={i} className={i ? "dot-sep" : undefined}>{m}</span>) : <span>No job number yet</span>}
+          <span className="dot-sep">You: {myRole ? ROLE_LABELS[myRole] : profile.is_admin ? "Head of Production" : "–"}</span>
         </div>
       </div>
-    </>
+
+      {error && ERRORS[error] && <p className="notice error" role="alert">{ERRORS[error]}</p>}
+
+      {step && (
+        <div className="next-step">
+          <span className="label">Next</span>
+          <span className="muted" style={{ flex: 1 }}>{step.text}</span>
+          <Link href={step.href}>
+            {step.action}
+            <ArrowRight size={14} aria-hidden="true" />
+          </Link>
+        </div>
+      )}
+
+      <div className="highlights">
+        {cards.map((c) => {
+          const Icon = c.icon;
+          return (
+            <Link key={c.label} href={c.href} className={`highlight tone-${c.tone ?? "none"}`}>
+              <span className="highlight-label"><Icon size={14} strokeWidth={1.75} aria-hidden="true" /> {c.label}</span>
+              <span className="highlight-value">{c.value}</span>
+              {c.sub && <span className="highlight-sub">{c.sub}</span>}
+            </Link>
+          );
+        })}
+      </div>
+
+      <div className="overview-grid">
+        <section className="panel" aria-labelledby="team-h">
+          <div className="panel-head">
+            <h2 id="team-h">Team</h2>
+            <Link href={`${base}/team`} className="small">{editable ? "Manage" : "See all"}</Link>
+          </div>
+          <ul className="team-strip">
+            {members.slice(0, 8).map((m) => {
+              const p = people.get(m.user_id);
+              return (
+                <li key={m.user_id}>
+                  <span className="avatar" aria-hidden="true">{initials(p)}</span>
+                  <span className="person-name">
+                    <strong>{personName(p)}</strong>
+                    <span>{ROLE_LABELS[m.role]}{saved.get(m.user_id)?.title ? ` · ${saved.get(m.user_id)!.title}` : ""}</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+          {(members.length > 8 || (inviteCount ?? 0) > 0) && (
+            <p className="faint small panel-foot">
+              {members.length > 8 && `+${members.length - 8} more. `}
+              {(inviteCount ?? 0) > 0 && `${inviteCount} invited, not signed in yet.`}
+            </p>
+          )}
+        </section>
+
+        <section className="panel" aria-labelledby="activity-h">
+          <div className="panel-head">
+            <h2 id="activity-h">Latest changes</h2>
+            <Link href={`${base}/files`} className="small">Files ({fileKinds.length})</Link>
+          </div>
+          {audit.length === 0 ? (
+            <p className="muted small panel-foot">Nothing yet.</p>
+          ) : (
+            <ul className="activity compact">
+              {audit.slice(0, 6).map((a) => (
+                <li key={a.id}>
+                  <time dateTime={a.created_at}>{formatDateTime(a.created_at)}</time>
+                  <span>
+                    <strong style={{ fontWeight: 500 }}>{a.actor ? names[a.actor] ?? "Someone" : "System"}</strong>{" "}
+                    {describeAudit(a, names)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      {/* Folded: settings, full history, rare actions */}
+      <div className="accordion-stack">
+        <Accordion id="details" icon={SlidersHorizontal} title="Job details" summary={editable ? "Title, client, budget, status, notes" : "Read only"}>
+          <JobForm action={updateJob} job={job} submitLabel="Save changes" winLabel="Lock it in" mode="edit" readOnly={!editable} />
+        </Accordion>
+
+        <Accordion id="activity" icon={History} title="All activity" summary={audit[0] ? `Last: ${formatDateTime(audit[0].created_at)}` : "Nothing yet"}>
+          {audit.length === 0 ? (
+            <p className="muted">Nothing yet.</p>
+          ) : (
+            <ul className="activity">
+              {audit.map((a) => (
+                <li key={a.id}>
+                  <time dateTime={a.created_at}>{formatDateTime(a.created_at)}</time>
+                  <span>
+                    <strong style={{ fontWeight: 500 }}>{a.actor ? names[a.actor] ?? "Someone" : "System"}</strong>{" "}
+                    {describeAudit(a, names)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Accordion>
+
+        {canDeleteJob(viewer) && (
+          <Accordion id="delete" icon={Trash2} title="Delete this job" summary="Only Head of Production">
+            <form action={deleteJob} className="spread">
+              <input type="hidden" name="id" value={job.id} />
+              <p className="muted small" style={{ maxWidth: 440 }}>
+                Deletes the job, its team and its files. The activity log keeps a record.
+              </p>
+              <button type="submit" className="danger">
+                <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
+                Delete job
+              </button>
+            </form>
+          </Accordion>
+        )}
+      </div>
+    </div>
   );
 }
-
