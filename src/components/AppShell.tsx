@@ -1,25 +1,37 @@
-import Link from "next/link";
 import type { ProfileRow } from "@/lib/database.types";
 import { personName } from "@/lib/domain";
+import { createClient } from "@/lib/supabase/server";
+import { ShellFrame, type Crumb } from "./ShellFrame";
 
-export function AppShell({ profile, children }: { profile: ProfileRow; children: React.ReactNode }) {
+// Page frame: side nav, top bar with search, content column.
+export async function AppShell({
+  profile,
+  crumbs,
+  jobId,
+  children,
+}: {
+  profile: ProfileRow;
+  crumbs: Crumb[];
+  jobId?: string;
+  children: React.ReactNode;
+}) {
+  // Jobs for the quick-actions menu; the database only returns ones this person may see.
+  const supabase = await createClient();
+  const { data: jobs } = await supabase
+    .from("jobs")
+    .select("id, title, job_number, client")
+    .order("updated_at", { ascending: false })
+    .limit(200);
+
   return (
-    <div className="shell">
-      <header className="topbar">
-        <Link href="/jobs" className="wordmark">
-          INNOCEAN<span>Production</span>
-        </Link>
-        <div className="topbar-right">
-          <span className="topbar-name">
-            {personName(profile)}
-            {profile.is_admin && <span className="tag" style={{ marginLeft: 8 }}>Head of Production</span>}
-          </span>
-          <form action="/auth/signout" method="post">
-            <button type="submit" className="ghost">Sign out</button>
-          </form>
-        </div>
-      </header>
-      <main className="main">{children}</main>
-    </div>
+    <ShellFrame
+      person={{ name: personName(profile), email: profile.email }}
+      isAdmin={profile.is_admin}
+      crumbs={crumbs}
+      jobId={jobId}
+      jobs={jobs ?? []}
+    >
+      {children}
+    </ShellFrame>
   );
 }

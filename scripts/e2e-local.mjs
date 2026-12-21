@@ -24,6 +24,7 @@ const users = {
   account: who("account"),
   outsider: who("outsider"),
 };
+const fullNames = { producer: "Pia Producer", account: "Anna Account", outsider: "Olli Outside" };
 
 mkdirSync("e2e-screens", { recursive: true });
 const admin = createClient(API, SECRET, { auth: { persistSession: false } });
@@ -31,8 +32,8 @@ let passed = 0;
 const ok = (label) => { passed++; console.log(`ok - ${label}`); };
 
 // People sign in once before they can be added to a job.
-for (const email of Object.values(users)) {
-  const { error } = await admin.auth.admin.createUser({ email, email_confirm: true });
+for (const [key, email] of Object.entries(users)) {
+  const { error } = await admin.auth.admin.createUser({ email, email_confirm: true, user_metadata: { full_name: fullNames[key] } });
   assert.ifError(error);
 }
 ok("allowed addresses can be created");
@@ -72,7 +73,14 @@ async function signIn(email, next = "") {
   return { context, page };
 }
 
-const shot = (page, name) => page.screenshot({ path: `e2e-screens/${name}.png`, fullPage: true });
+// Grow the window to the page's height so sticky bars stay in place.
+async function shot(page, name) {
+  const size = page.viewportSize();
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  await page.setViewportSize({ width: size.width, height: Math.max(size.height, Math.min(height, 4000)) });
+  await page.screenshot({ path: `e2e-screens/${name}.png` });
+  await page.setViewportSize(size);
+}
 
 // Signed-out visitors go to login.
 {
@@ -112,12 +120,26 @@ await p.waitForURL(/\/jobs\/[0-9a-f-]{36}$/);
 const jobUrl = p.url();
 await p.waitForSelector("text=€250,000");
 ok("producer creates a job (German-style budget read as 250,000)");
+await p.waitForSelector(".next-step >> text=Add the team");
+ok("a new job points to the next step: add the team");
 
 await p.fill('form:has(input[name="email"]) input[name="email"]', users.account);
 await p.selectOption('form:has(input[name="email"]) select[name="role"]', "account");
 await p.click('button:has-text("Add")');
 await p.waitForSelector(`text=Added ${users.account}`);
 ok("producer adds an account person");
+
+{
+  const sel = 'li.person:has-text("Anna Account") select[name="role"]';
+  const posted = () => p.waitForResponse((r) => r.request().method() === "POST");
+  await Promise.all([posted(), p.selectOption(sel, "viewer")]);
+  await p.reload();
+  assert.equal(await p.locator(sel).inputValue(), "viewer");
+  await Promise.all([posted(), p.selectOption(sel, "account")]);
+  await p.reload();
+  assert.equal(await p.locator(sel).inputValue(), "account");
+  ok("changing a role saves straight away");
+}
 
 await p.fill('form:has(input[name="email"]) input[name="email"]', `ghost.${run}@innocean.eu`);
 await p.click('button:has-text("Add")');
@@ -137,21 +159,62 @@ assert.equal(dl.status(), 200);
 assert.match(await dl.text(), /test bid/);
 ok("the uploaded file downloads again through a signed link");
 
+// Primary button: hover swaps in a win and the plane loops.
+{
+  const cta = p.locator('form:has(input[type="file"]) .cta');
+  await p.reload({ waitUntil: "networkidle" });
+  await cta.hover();
+  await p.waitForTimeout(300);
+  assert.equal(await cta.locator(".cta-win").evaluate((e) => getComputedStyle(e).opacity), "1");
+  assert.equal(await cta.locator(".cta-win").innerText(), "Send it in");
+  assert.equal(await cta.locator(".plane svg").evaluate((e) => getComputedStyle(e).animationName), "plane-fly");
+  await p.locator('form:has(input[type="file"])').screenshot({ path: "e2e-screens/08-cta-hover.png" });
+  await p.mouse.move(0, 0);
+  ok("primary button hover shows a win and the plane loops");
+}
+
+assert.equal(await p.locator("details#details").getAttribute("open"), null);
+await p.click("details#details > summary");
 await p.selectOption('select[name="status"]', "bidding");
 await p.click("text=Save changes");
 await p.waitForSelector("text=Saved.");
 await p.reload();
+await p.click("details#activity > summary");
 await p.waitForSelector("text=changed status to Bidding");
 await p.waitForSelector("text=uploaded bid");
 await p.waitForSelector(`text=as Account`);
+await p.click("details#activity > summary");
 await shot(p, "03-job-producer");
-ok("activity shows the status change, the upload and the new teammate");
+ok("details and activity are folded; status change, upload and teammate are logged");
 
-const removeLast = await p.locator('tr:has-text("producer.") button:has-text("Remove")').first();
+// ⌘K / Ctrl K quick actions.
+{
+  await p.goto(`${APP}/jobs`, { waitUntil: "networkidle" });
+  await p.keyboard.press("Control+k");
+  await p.waitForSelector('[role="dialog"][aria-label="Quick actions"]');
+  await p.keyboard.type("tucson laun");
+  await shot(p, "07-command-menu");
+  await p.keyboard.press("Enter");
+  await p.waitForURL(jobUrl);
+  await p.click(".search-widget");
+  await p.waitForSelector('[role="dialog"]');
+  await p.keyboard.type("new job");
+  await p.keyboard.press("Enter");
+  await p.waitForURL(/\/jobs\/new$/);
+  await p.goto(jobUrl);
+  ok("Ctrl K and the search widget open quick actions; Enter jumps to a job or action");
+}
+
+const removeLast = await p.locator('li.person:has-text("Pia Producer") button:has-text("Remove")').first();
 await removeLast.click();
 await p.waitForURL(/error=team/);
 await p.waitForSelector("text=A job needs at least one producer");
 ok("the last producer can't be removed");
+
+// Jobs list screenshot.
+await p.goto(`${APP}/jobs`);
+await shot(p, "00-jobs");
+await p.goto(jobUrl);
 
 // Account person: reads, can't edit or upload.
 const account = await signIn(users.account, new URL(jobUrl).pathname);
@@ -173,8 +236,11 @@ ok("account person can open job files");
 const outsider = await signIn(users.outsider);
 const o = outsider.page;
 await o.waitForSelector("text=No jobs yet");
-const res = await o.goto(jobUrl);
-assert.equal(res.status(), 404);
+// Pages stream, so a production build answers 200 with the not-found page
+// (marked noindex). What matters: none of the job shows.
+await o.goto(jobUrl);
+await o.waitForSelector("text=could not be found");
+assert.equal(await o.locator("text=TUCSON launch film").count(), 0);
 const dlO = await outsider.context.request.get(`${APP}${href}`);
 assert.equal(dlO.status(), 404);
 ok("outsider can't see the job or its files");
@@ -191,6 +257,16 @@ ok("outsider can't see the job or its files");
   const overflow = await m.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(overflow <= 0, `page is ${overflow}px wider than a phone screen`);
   await shot(m, "05-job-mobile");
+  await m.click('button[aria-label="Open menu"]');
+  await m.waitForSelector(".sidenav >> text=This job");
+  await m.waitForTimeout(400);
+  await shot(m, "05b-phone-menu");
+  const calm = await browser.newContext({ reducedMotion: "reduce", storageState: await producer.context.storageState() });
+  const r = await calm.newPage();
+  await r.goto(jobUrl);
+  await r.locator('form:has(input[type="file"]) .cta').hover();
+  assert.equal(await r.locator('form:has(input[type="file"]) .cta .plane svg').evaluate((e) => getComputedStyle(e).animationName), "none");
+  ok("reduced-motion setting stops the plane");
   const dark = await browser.newContext({ colorScheme: "dark", storageState: await producer.context.storageState() });
   const d = await dark.newPage();
   await d.goto(jobUrl);

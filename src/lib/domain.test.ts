@@ -140,3 +140,28 @@ describe("display", () => {
     expect(safeNextPath(null)).toBe("/jobs");
   });
 });
+
+import { initials, matchesQuery, nextStep } from "./domain";
+
+describe("search and guidance", () => {
+  it("matches every word, any order, ignoring accents", () => {
+    expect(matchesQuery("Žilina anniversary Kia", "kia zilina")).toBe(true);
+    expect(matchesQuery("TUCSON launch film", "launch bayon")).toBe(false);
+    expect(matchesQuery("anything", "  ")).toBe(true);
+  });
+
+  it("makes initials", () => {
+    expect(initials({ full_name: "Pia Maria Producer", email: "p@x" })).toBe("PP");
+    expect(initials({ full_name: null, email: "anna@innocean.eu" })).toBe("A");
+  });
+
+  it("suggests the next step in working order", () => {
+    const base = { jobId: "j", canEdit: true };
+    expect(nextStep({ ...base, teamSize: 1, kinds: [] })?.action).toBe("Add the team");
+    expect(nextStep({ ...base, teamSize: 3, kinds: [] })?.action).toBe("Upload the brief");
+    expect(nextStep({ ...base, teamSize: 3, kinds: ["script"] })?.action).toBe("Upload the production brief");
+    expect(nextStep({ ...base, teamSize: 3, kinds: ["script", "production_brief"] })?.action).toBe("Upload a bid");
+    expect(nextStep({ ...base, teamSize: 3, kinds: ["script", "production_brief", "bid"] })).toBeNull();
+    expect(nextStep({ ...base, canEdit: false, teamSize: 1, kinds: [] })).toBeNull();
+  });
+});

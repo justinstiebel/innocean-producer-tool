@@ -19,7 +19,7 @@ export default async function LoginPage({
   return (
     <main className="login-wrap">
       <div className="login-card">
-        <div className="stack" style={{ gap: 6 }}>
+        <div className="stack-sm">
           <span className="wordmark">INNOCEAN</span>
           <h1>Production</h1>
           <p className="muted">Briefings, bids and timings for every job, in one place.</p>

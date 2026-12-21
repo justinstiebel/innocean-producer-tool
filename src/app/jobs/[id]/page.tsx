@@ -1,15 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ArrowRight, FileText, History, SlidersHorizontal, Trash2, Users } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { JobForm } from "@/components/JobForm";
 import { AddMemberForm } from "@/components/AddMemberForm";
 import { FileUpload } from "@/components/FileUpload";
+import { Accordion, Section } from "@/components/Section";
+import { RoleSelect } from "@/components/RoleSelect";
 import { requireUser } from "@/lib/session";
 import {
   BIDDING_LABELS,
   COST_APPROVAL_LABELS,
   FILE_KIND_LABELS,
-  ROLES,
+  FILE_STAGES,
   ROLE_LABELS,
   STATUS_LABELS,
   canDeleteJob,
@@ -18,6 +21,8 @@ import {
   formatBytes,
   formatDateTime,
   formatMoney,
+  initials,
+  nextStep,
   personName,
   uploadableKinds,
 } from "@/lib/domain";
@@ -28,9 +33,9 @@ import { changeMemberRole, deleteFile, deleteJob, removeMember, updateJob } from
 export const instant = false;
 
 const ERRORS: Record<string, string> = {
-  delete: "The job couldn't be deleted.",
-  team: "That team change wasn't allowed. A job needs at least one producer.",
-  file: "That file couldn't be deleted.",
+  delete: "The job couldn’t be deleted.",
+  team: "That team change wasn’t allowed. A job needs at least one producer.",
+  file: "That file couldn’t be deleted.",
 };
 
 export default async function JobPage({
@@ -78,158 +83,201 @@ export default async function JobPage({
   const viewer = { role: myRole, isAdmin: profile.is_admin };
   const editable = canEditJob(viewer);
   const kinds = uploadableKinds(viewer);
+  const step = nextStep({ jobId: job.id, canEdit: editable, teamSize: members.length, kinds: files.map((f) => f.kind) });
+  const meta = [job.job_number, job.client, job.campaign].filter(Boolean) as string[];
 
   return (
-    <AppShell profile={profile}>
+    <AppShell profile={profile} crumbs={[{ label: "Jobs", href: "/jobs" }, { label: job.title }]} jobId={job.id}>
       <div className="stack-lg">
-        <div className="stack" style={{ gap: 6 }}>
-          <Link href="/jobs" className="muted small">← Jobs</Link>
-          <div className="spread">
-            <h1>{job.title}</h1>
-            <span className={`status ${job.status}`}>{STATUS_LABELS[job.status]}</span>
+        {/* 1. Where the job stands */}
+        <div className="stack" id="overview" style={{ scrollMarginTop: 72 }}>
+          <div className="page-head">
+            <div className="spread">
+              <h1>{job.title}</h1>
+              <span className={`status ${job.status}`}>{STATUS_LABELS[job.status]}</span>
+            </div>
+            <div className="meta">
+              {meta.length ? meta.map((m, i) => <span key={i} className={i ? "dot-sep" : undefined}>{m}</span>) : <span>No job number yet</span>}
+            </div>
           </div>
-          <p className="muted">
-            {[job.job_number, job.client, job.campaign].filter(Boolean).join(" · ") || "No job number yet"}
-          </p>
+
+          {error && ERRORS[error] && <p className="notice error" role="alert">{ERRORS[error]}</p>}
+
+          {step && (
+            <div className="next-step">
+              <span className="label">Next</span>
+              <span className="muted" style={{ flex: 1 }}>{step.text}</span>
+              <Link href={step.href}>
+                {step.action}
+                <ArrowRight size={14} aria-hidden="true" />
+              </Link>
+            </div>
+          )}
+
+          <div className="section-body">
+            <dl className="facts">
+              <div><dt>Budget target (net)</dt><dd>{formatMoney(job.budget_target_net, job.currency)}</dd></div>
+              <div><dt>Bidding</dt><dd>{BIDDING_LABELS[job.bidding_mode]}</dd></div>
+              <div><dt>Cost approval</dt><dd>{COST_APPROVAL_LABELS[job.cost_approval]}</dd></div>
+              <div><dt>Your role</dt><dd>{myRole ? ROLE_LABELS[myRole] : profile.is_admin ? "Head of Production" : "–"}</dd></div>
+            </dl>
+          </div>
         </div>
 
-        {error && ERRORS[error] && <p className="notice error" role="alert">{ERRORS[error]}</p>}
-
-        <section className="section">
-          <dl className="facts">
-            <div><dt>Budget target (net)</dt><dd>{formatMoney(job.budget_target_net, job.currency)}</dd></div>
-            <div><dt>Bidding</dt><dd>{BIDDING_LABELS[job.bidding_mode]}</dd></div>
-            <div><dt>Cost approval</dt><dd>{COST_APPROVAL_LABELS[job.cost_approval]}</dd></div>
-            <div><dt>Your role</dt><dd>{myRole ? ROLE_LABELS[myRole] : profile.is_admin ? "Head of Production" : "–"}</dd></div>
-          </dl>
-        </section>
-
-        <section className="section">
-          <div className="section-head">
-            <h2>Files</h2>
-            <span className="muted small">{files.length} {files.length === 1 ? "file" : "files"}</span>
+        {/* 2. Who works on it */}
+        <Section
+          id="team"
+          icon={Users}
+          title="Team"
+          description={editable ? "Who can see this job, and what they can do." : "Who works on this job."}
+          aside={<span className="faint small">{members.length} {members.length === 1 ? "person" : "people"}</span>}
+        >
+          <div className="section-body">
+            <ul className="people">
+              {members.map((m) => {
+                const p = people.get(m.user_id);
+                return (
+                  <li key={m.user_id} className="person">
+                    <span className="avatar" aria-hidden="true">{initials(p)}</span>
+                    <span className="person-name">
+                      <strong>{personName(p)}</strong>
+                      {p?.full_name && <span>{p.email}</span>}
+                    </span>
+                    {editable ? (
+                      <form action={changeMemberRole} className="row role-form" style={{ gap: 6, flexWrap: "nowrap" }}>
+                        <input type="hidden" name="job_id" value={job.id} />
+                        <input type="hidden" name="user_id" value={m.user_id} />
+                        <RoleSelect role={m.role} label={`Role for ${personName(p)}`} />
+                        <noscript><button type="submit" className="quiet">Save</button></noscript>
+                      </form>
+                    ) : (
+                      <span className="tag">{ROLE_LABELS[m.role]}</span>
+                    )}
+                    {editable ? (
+                      <form action={removeMember} className="remove-form">
+                        <input type="hidden" name="job_id" value={job.id} />
+                        <input type="hidden" name="user_id" value={m.user_id} />
+                        <button type="submit" className="quiet danger" aria-label={`Remove ${personName(p)}`}>Remove</button>
+                      </form>
+                    ) : <span />}
+                  </li>
+                );
+              })}
+            </ul>
+            {editable && (
+              <div className="inset">
+                <AddMemberForm jobId={job.id} />
+              </div>
+            )}
           </div>
-          <div className="stack">
-            {files.length === 0 ? (
-              <div className="empty">No files yet. Briefs, scripts, bids and treatments go here.</div>
-            ) : (
-              <div className="table-wrap">
-                <table className="table">
-                  <thead>
-                    <tr><th>Name</th><th>Type</th><th>Uploaded</th><th className="num">Size</th><th /></tr>
-                  </thead>
-                  <tbody>
-                    {files.map((f) => (
-                      <tr key={f.id}>
-                        <td><a href={`/jobs/${job.id}/files/${f.id}`}>{f.name}</a></td>
-                        <td><span className="tag">{FILE_KIND_LABELS[f.kind]}</span></td>
-                        <td className="muted small">
-                          {formatDateTime(f.created_at)}
-                          {f.uploaded_by && <> · {names[f.uploaded_by] ?? "Someone"}</>}
-                        </td>
-                        <td className="num muted">{formatBytes(f.size_bytes)}</td>
-                        <td className="num">
-                          {editable && (
+        </Section>
+
+        {/* 3. The material, grouped by stage of the job */}
+        <Section
+          id="files"
+          icon={FileText}
+          title="Files"
+          description="Briefs first, then bids and treatments, then production paperwork."
+          aside={<span className="faint small">{files.length} {files.length === 1 ? "file" : "files"}</span>}
+        >
+          <div className="section-body">
+            {FILE_STAGES.map((stage) => {
+              const inStage = files.filter((f) => stage.kinds.includes(f.kind));
+              return (
+                <div key={stage.key} className="file-group">
+                  <div className="file-group-head">
+                    <h3>{stage.title}</h3>
+                    <span>{inStage.length ? `${inStage.length} ${inStage.length === 1 ? "file" : "files"}` : stage.hint}</span>
+                  </div>
+                  {inStage.length === 0 ? (
+                    <p className="file-empty">Nothing here yet.</p>
+                  ) : (
+                    <ul className="file-list">
+                      {inStage.map((f) => (
+                        <li key={f.id} className="file-row">
+                          <span className="file-name">
+                            <FileText size={16} strokeWidth={1.5} aria-hidden="true" />
+                            <a href={`/jobs/${job.id}/files/${f.id}`}>{f.name}</a>
+                            <span className="tag">{FILE_KIND_LABELS[f.kind]}</span>
+                          </span>
+                          <span className="file-meta">
+                            {formatDateTime(f.created_at)}
+                            {f.uploaded_by && <> · {names[f.uploaded_by] ?? "Someone"}</>}
+                            {f.size_bytes != null && <> · {formatBytes(f.size_bytes)}</>}
+                          </span>
+                          {editable ? (
                             <form action={deleteFile}>
                               <input type="hidden" name="file_id" value={f.id} />
                               <input type="hidden" name="job_id" value={job.id} />
-                              <button type="submit" className="ghost" aria-label={`Delete ${f.name}`}>Delete</button>
+                              <button type="submit" className="quiet danger" aria-label={`Delete ${f.name}`}>Delete</button>
                             </form>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                          ) : <span />}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })}
+            {kinds.length > 0 && (
+              <div className="inset">
+                <FileUpload jobId={job.id} kinds={kinds} />
               </div>
             )}
-            {kinds.length > 0 && <FileUpload jobId={job.id} kinds={kinds} />}
           </div>
-        </section>
+        </Section>
 
-        <section className="section">
-          <div className="section-head">
-            <h2>Team</h2>
-            <span className="muted small">{members.length} {members.length === 1 ? "person" : "people"}</span>
-          </div>
-          <div className="stack">
-            <div className="table-wrap">
-              <table className="table">
-                <thead><tr><th>Name</th><th>Role</th><th /></tr></thead>
-                <tbody>
-                  {members.map((m) => {
-                    const p = people.get(m.user_id);
-                    return (
-                      <tr key={m.user_id}>
-                        <td>
-                          {personName(p)}
-                          {p?.full_name && <div className="muted small">{p.email}</div>}
-                        </td>
-                        <td>
-                          {editable ? (
-                            <form action={changeMemberRole} className="row">
-                              <input type="hidden" name="job_id" value={job.id} />
-                              <input type="hidden" name="user_id" value={m.user_id} />
-                              <select name="role" defaultValue={m.role} aria-label="Role" style={{ width: "auto" }}>
-                                {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
-                              </select>
-                              <button type="submit" className="secondary">Save</button>
-                            </form>
-                          ) : (
-                            ROLE_LABELS[m.role]
-                          )}
-                        </td>
-                        <td className="num">
-                          {editable && (
-                            <form action={removeMember}>
-                              <input type="hidden" name="job_id" value={job.id} />
-                              <input type="hidden" name="user_id" value={m.user_id} />
-                              <button type="submit" className="ghost">Remove</button>
-                            </form>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            {editable && <AddMemberForm jobId={job.id} />}
-          </div>
-        </section>
+        {/* 4. Folded: settings, history, rare actions */}
+        <div className="accordion-stack">
+          <Accordion
+            id="details"
+            icon={SlidersHorizontal}
+            title="Job details"
+            summary={editable ? "Title, client, budget, status, notes" : "Read only"}
+          >
+            <JobForm action={updateJob} job={job} submitLabel="Save changes" winLabel="Lock it in" mode="edit" readOnly={!editable} />
+          </Accordion>
 
-        <section className="section">
-          <div className="section-head"><h2>Job details</h2></div>
-          <JobForm action={updateJob} job={job} submitLabel="Save changes" readOnly={!editable} />
-        </section>
+          <Accordion
+            id="activity"
+            icon={History}
+            title="Activity"
+            summary={audit[0] ? `Last: ${formatDateTime(audit[0].created_at)}` : "Nothing yet"}
+          >
+            {audit.length === 0 ? (
+              <p className="muted">Nothing yet.</p>
+            ) : (
+              <ul className="activity">
+                {audit.map((a) => (
+                  <li key={a.id}>
+                    <time dateTime={a.created_at}>{formatDateTime(a.created_at)}</time>
+                    <span>
+                      <strong style={{ fontWeight: 500 }}>{a.actor ? names[a.actor] ?? "Someone" : "System"}</strong>{" "}
+                      {describeAudit(a, names)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Accordion>
 
-        <section className="section">
-          <div className="section-head"><h2>Activity</h2></div>
-          {audit.length === 0 ? (
-            <p className="muted">Nothing yet.</p>
-          ) : (
-            <ul className="activity">
-              {audit.map((a) => (
-                <li key={a.id}>
-                  <time dateTime={a.created_at}>{formatDateTime(a.created_at)}</time>
-                  {a.actor ? names[a.actor] ?? "Someone" : "System"} {describeAudit(a, names)}
-                </li>
-              ))}
-            </ul>
+          {canDeleteJob(viewer) && (
+            <Accordion id="delete" icon={Trash2} title="Delete this job" summary="Only Head of Production">
+              <form action={deleteJob} className="spread">
+                <input type="hidden" name="id" value={job.id} />
+                <p className="muted small" style={{ maxWidth: 440 }}>
+                  Deletes the job, its team and its files. The activity log keeps a record.
+                </p>
+                <button type="submit" className="danger">
+                  <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
+                  Delete job
+                </button>
+              </form>
+            </Accordion>
           )}
-        </section>
-
-        {canDeleteJob(viewer) && (
-          <details>
-            <summary>Delete this job</summary>
-            <form action={deleteJob} className="row" style={{ marginTop: 12 }}>
-              <input type="hidden" name="id" value={job.id} />
-              <p className="muted small">Deletes the job, its team and its files. The activity log keeps a record.</p>
-              <button type="submit" className="danger">Delete job</button>
-            </form>
-          </details>
-        )}
+        </div>
       </div>
     </AppShell>
   );
 }
+

@@ -305,3 +305,57 @@ export function safeNextPath(next: string | null | undefined): string {
   if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return "/jobs";
   return next;
 }
+
+// ---------------------------------------------------------------------------
+// Search and guidance
+// ---------------------------------------------------------------------------
+
+const fold = (s: string) =>
+  s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+// Every word typed must appear somewhere, in any order, ignoring accents.
+export function matchesQuery(haystack: string, query: string): boolean {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  const text = fold(haystack);
+  return words.every((w) => text.includes(w));
+}
+
+export function initials(p: { full_name: string | null; email: string } | null | undefined): string {
+  if (!p) return "?";
+  const name = p.full_name?.trim();
+  if (name) {
+    const parts = name.split(/\s+/);
+    return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+  }
+  return p.email[0]?.toUpperCase() ?? "?";
+}
+
+// File kinds grouped by the stage of the job they belong to.
+export const FILE_STAGES: { key: string; title: string; hint: string; kinds: FileKind[] }[] = [
+  { key: "briefing", title: "Briefing", hint: "Creative brief, scripts, production brief", kinds: ["creative_brief", "script", "production_brief"] },
+  { key: "bidding", title: "Bids and treatments", hint: "What vendors send back", kinds: ["bid", "treatment"] },
+  { key: "production", title: "Production", hint: "Timings, contracts and everything else", kinds: ["timing", "contract", "other"] },
+];
+
+export type NextStep = { text: string; action: string; href: string } | null;
+
+// The one thing to do next on a job, in the order producers work.
+export function nextStep(input: {
+  jobId: string;
+  canEdit: boolean;
+  teamSize: number;
+  kinds: FileKind[];
+}): NextStep {
+  if (!input.canEdit) return null;
+  const has = (k: FileKind[]) => k.some((x) => input.kinds.includes(x));
+  const base = `/jobs/${input.jobId}`;
+  if (input.teamSize < 2)
+    return { text: "Bring in account and creatives so everyone works from the same job.", action: "Add the team", href: `${base}#team` };
+  if (!has(["creative_brief", "script"]))
+    return { text: "Start with the agency's creative brief or script.", action: "Upload the brief", href: `${base}#files` };
+  if (!has(["production_brief"]))
+    return { text: "Write the production brief vendors will bid on.", action: "Upload the production brief", href: `${base}#files` };
+  if (!has(["bid"]))
+    return { text: "Collect the vendors' bids here as they arrive.", action: "Upload a bid", href: `${base}#files` };
+  return null;
+}

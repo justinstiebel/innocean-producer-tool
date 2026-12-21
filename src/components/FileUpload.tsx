@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { recordFile } from "@/app/jobs/actions";
+import { PrimaryButton } from "./PrimaryButton";
 import { FILE_KIND_LABELS, MAX_FILE_BYTES, formatBytes, storagePath } from "@/lib/domain";
 import type { FileKind } from "@/lib/database.types";
 
@@ -53,7 +54,7 @@ export function FileUpload({ jobId, kinds }: { jobId: string; kinds: FileKind[] 
   }
 
   return (
-    <form onSubmit={upload} className="stack">
+    <form onSubmit={upload} className="stack-sm">
       <div className="row" style={{ alignItems: "flex-end" }}>
         <label style={{ flex: "1 1 160px" }}>
           Type
@@ -67,7 +68,7 @@ export function FileUpload({ jobId, kinds }: { jobId: string; kinds: FileKind[] 
           File
           <input ref={input} type="file" multiple />
         </label>
-        <button type="submit" disabled={busy}>{busy ? "Uploading…" : "Upload"}</button>
+        <PrimaryButton label="Upload" win="Send it in" pendingLabel="Uploading…" pending={busy} />
       </div>
       {message.error && <p className="notice error" role="alert">{message.error}</p>}
       {message.ok && <p className="notice ok" role="status">{message.ok}</p>}
