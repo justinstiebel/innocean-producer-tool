@@ -25,8 +25,8 @@ import {
   personName,
   uploadableKinds,
 } from "@/lib/domain";
-import type { AuditRow, BriefKind, JobFileRow, JobMemberRow, JobRow, ProfileRow } from "@/lib/database.types";
-import { changeMemberRole, deleteFile, deleteJob, removeMember, updateJob } from "../actions";
+import type { AuditRow, BriefKind, JobFileRow, JobInviteRow, JobMemberRow, JobRow, PersonRow, ProfileRow } from "@/lib/database.types";
+import { changeMemberRole, deleteFile, deleteJob, removeInvite, removeMember, updateJob } from "../actions";
 
 // Signed-in, per-person page: allowed to wait for data before showing.
 export const instant = false;
@@ -54,13 +54,26 @@ export default async function JobPage({
   if (!jobData) notFound();
   const job = jobData as JobRow;
 
-  const [{ data: membersData }, { data: filesData }, { data: auditData }, { data: briefData }, { count: bidCount }] = await Promise.all([
+  const [
+    { data: membersData },
+    { data: filesData },
+    { data: auditData },
+    { data: briefData },
+    { count: bidCount },
+    { data: inviteData },
+    { data: directoryData },
+  ] = await Promise.all([
     supabase.from("job_members").select("*").eq("job_id", id).order("created_at"),
     supabase.from("job_files").select("*").eq("job_id", id).order("created_at", { ascending: false }),
     supabase.from("audit_log").select("*").eq("job_id", id).order("created_at", { ascending: false }).limit(30),
     supabase.from("briefs").select("kind").eq("job_id", id),
     supabase.from("bids").select("id", { count: "exact", head: true }).eq("job_id", id),
+    supabase.from("job_invites").select("*").eq("job_id", id).order("created_at"),
+    supabase.from("people").select("*").order("full_name").limit(1000),
   ]);
+  const directoryRows = (directoryData ?? []) as PersonRow[];
+  const personById = new Map(directoryRows.map((p) => [p.id, p]));
+  const invites = ((inviteData ?? []) as JobInviteRow[]).map((i) => ({ ...i, person: personById.get(i.person_id) }));
   const members = (membersData ?? []) as JobMemberRow[];
   const files = (filesData ?? []) as JobFileRow[];
   const audit = (auditData ?? []) as AuditRow[];
@@ -77,7 +90,11 @@ export default async function JobPage({
   const { data: peopleData } = ids.size
     ? await supabase.from("profiles").select("*").in("id", [...ids])
     : { data: [] };
-  const people = new Map(((peopleData ?? []) as ProfileRow[]).map((p) => [p.id, p]));
+  // Names saved in the people list fill in for accounts without one.
+  const savedName = new Map(directoryRows.filter((d) => d.user_id && d.full_name).map((d) => [d.user_id!, d.full_name!]));
+  const people = new Map(
+    ((peopleData ?? []) as ProfileRow[]).map((p) => [p.id, p.full_name ? p : { ...p, full_name: savedName.get(p.id) ?? null }]),
+  );
   const names = Object.fromEntries([...people].map(([k, p]) => [k, personName(p)]));
 
   const myRole = members.find((m) => m.user_id === profile.id)?.role ?? null;
@@ -134,7 +151,7 @@ export default async function JobPage({
           icon={Users}
           title="Team"
           description={editable ? "Who can see this job, and what they can do." : "Who works on this job."}
-          aside={<span className="faint small">{members.length} {members.length === 1 ? "person" : "people"}</span>}
+          aside={<span className="faint small">{members.length + invites.length} {members.length + invites.length === 1 ? "person" : "people"}</span>}
         >
           <div className="section-body">
             <ul className="people">
@@ -167,10 +184,35 @@ export default async function JobPage({
                   </li>
                 );
               })}
+              {invites.map((i) => {
+                const label = i.person?.full_name || i.person?.email || "Invited person";
+                return (
+                  <li key={i.person_id} className="person invited">
+                    <span className="avatar" aria-hidden="true">{label.slice(0, 1).toUpperCase()}</span>
+                    <span className="person-name">
+                      <strong>{label}</strong>
+                      <span>{i.person?.full_name ? `${i.person.email} · ` : ""}Hasn’t signed in yet</span>
+                    </span>
+                    <span className="tag">{ROLE_LABELS[i.role]}</span>
+                    {editable ? (
+                      <form action={removeInvite} className="remove-form">
+                        <input type="hidden" name="job_id" value={job.id} />
+                        <input type="hidden" name="person_id" value={i.person_id} />
+                        <button type="submit" className="quiet danger" aria-label={`Remove ${label}`}>Remove</button>
+                      </form>
+                    ) : <span />}
+                  </li>
+                );
+              })}
             </ul>
             {editable && (
               <div className="inset">
-                <AddMemberForm jobId={job.id} />
+                <AddMemberForm
+                  jobId={job.id}
+                  directory={directoryRows
+                    .filter((p) => !members.some((m) => m.user_id === p.user_id) && !invites.some((i) => i.person_id === p.id))
+                    .map((p) => ({ email: p.email, name: p.full_name, title: p.title, company: p.company }))}
+                />
               </div>
             )}
           </div>

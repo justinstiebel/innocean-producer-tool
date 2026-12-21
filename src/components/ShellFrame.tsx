@@ -18,6 +18,7 @@ import {
   Menu,
   Plus,
   SlidersHorizontal,
+  ShieldCheck,
   Users,
   X,
 } from "lucide-react";
@@ -136,6 +137,7 @@ export function ShellFrame({
         )}
 
         <div className="nav-foot">
+          {isAdmin && link({ href: "/admin", label: "Admin", icon: ShieldCheck, exact: true })}
           <div className="nav-person">
             <strong>{person.name}</strong>
             <span className="faint">{isAdmin ? "Head of Production" : person.email}</span>

@@ -83,33 +83,69 @@ export async function deleteJob(form: FormData) {
   redirect("/jobs");
 }
 
+// Adds someone to the team. People are saved in the directory, so they can
+// be picked next time. Someone who hasn't signed in yet gets an invite that
+// turns into a team place on their first sign-in.
 export async function addMember(_prev: FormState, form: FormData): Promise<FormState> {
   const { supabase, profile, limited } = await signedInWriter();
-  if (limited) return { error: TOO_FAST };
+  if (limited) return { error: TOO_FAST, values: typed(form) };
   const jobId = uuid.safeParse(form.get("job_id"));
-  const email = emailSchema.safeParse(form.get("email"));
+  // The picker shows "Name <email>"; take the address out of it.
+  const rawEmail = String(form.get("email") ?? "");
+  const email = emailSchema.safeParse(/<([^>]+)>/.exec(rawEmail)?.[1] ?? rawEmail);
+  const name = z.string().trim().max(200).safeParse(form.get("full_name") ?? "");
   const role = z.enum(ROLES as [JobRole, ...JobRole[]]).safeParse(form.get("role"));
   if (!jobId.success) return { error: "Unknown job." };
-  if (!email.success) return { error: "Enter a valid email address." };
-  if (!role.success) return { error: "Pick a role." };
+  if (!email.success) return { error: "Enter a valid email address, or pick someone from the list.", values: typed(form) };
+  if (!role.success) return { error: "Pick a role.", values: typed(form) };
+  if (!name.success) return { error: "Keep the name under 200 characters.", values: typed(form) };
 
-  const { data: person } = await supabase.from("profiles").select("id").eq("email", email.data).maybeSingle();
+  let { data: person } = await supabase.from("people").select("id, user_id, full_name").eq("email", email.data).maybeSingle();
   if (!person) {
-    return {
-      error: `${email.data} hasn't signed in yet. Ask them to sign in once, then add them here.`,
-    };
+    const { data: created, error } = await supabase
+      .from("people")
+      .insert({ email: email.data, full_name: name.data || null })
+      .select("id, user_id, full_name")
+      .single();
+    if (error || !created) {
+      return { error: dbError(error?.message ?? "insert failed", { action: "addPerson", user: profile.id }), values: typed(form) };
+    }
+    person = created;
+  } else if (name.data && !person.full_name) {
+    await supabase.from("people").update({ full_name: name.data }).eq("id", person.id);
+  }
+  const label = name.data || person.full_name || email.data;
+
+  if (person.user_id) {
+    const { error } = await supabase.from("job_members").insert({ job_id: jobId.data, user_id: person.user_id, role: role.data });
+    if (error) {
+      if (/duplicate key/i.test(error.message)) return { error: `${label} is already on this job.` };
+      return { error: dbError(error.message, { action: "addMember", user: profile.id, job: jobId.data }) };
+    }
+    revalidatePath(`/jobs/${jobId.data}`);
+    return { ok: `Added ${label}.` };
   }
 
-  const { error } = await supabase
-    .from("job_members")
-    .insert({ job_id: jobId.data, user_id: person.id, role: role.data });
+  const { error } = await supabase.from("job_invites").insert({ job_id: jobId.data, person_id: person.id, role: role.data });
   if (error) {
-    if (/duplicate key/i.test(error.message)) return { error: "They're already on this job." };
-    return { error: dbError(error.message, { action: "addMember", user: profile.id, job: jobId.data }) };
+    if (/duplicate key/i.test(error.message)) return { error: `${label} is already invited.` };
+    return { error: dbError(error.message, { action: "invite", user: profile.id, job: jobId.data }) };
   }
-
   revalidatePath(`/jobs/${jobId.data}`);
-  return { ok: `Added ${email.data}.` };
+  return { ok: `Added ${label}. They'll see the job the first time they sign in.` };
+}
+
+export async function removeInvite(form: FormData) {
+  const { supabase, profile, limited } = await signedInWriter();
+  const jobId = uuid.parse(form.get("job_id"));
+  const personId = uuid.parse(form.get("person_id"));
+  if (limited) redirect(`/jobs/${jobId}?error=team`);
+  const { error } = await supabase.from("job_invites").delete().eq("job_id", jobId).eq("person_id", personId);
+  if (error) {
+    dbError(error.message, { action: "removeInvite", user: profile.id, job: jobId });
+    redirect(`/jobs/${jobId}?error=team`);
+  }
+  revalidatePath(`/jobs/${jobId}`);
 }
 
 export async function changeMemberRole(form: FormData) {

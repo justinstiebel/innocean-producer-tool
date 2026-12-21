@@ -384,6 +384,13 @@ export function describeAudit(entry: Pick<AuditRow, "action" | "entity" | "detai
     return `changed a team member's role to ${ROLE_LABELS[to as JobRole] ?? to ?? "a new role"}`;
   }
 
+  if (entry.entity === "job_invites") {
+    const role = ROLE_LABELS[str(d.role) as JobRole] ?? "team member";
+    if (entry.action === "insert") return `invited someone as ${role} (before their first sign-in)`;
+    if (entry.action === "delete") return "removed an invite";
+    return "changed an invite";
+  }
+
   if (entry.entity === "job_files") {
     const kind = FILE_KIND_LABELS[str(d.kind) as FileKind] ?? "file";
     if (entry.action === "insert") return `uploaded ${kind.toLowerCase()} "${str(d.name)}"`;

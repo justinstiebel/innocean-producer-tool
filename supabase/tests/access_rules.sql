@@ -279,6 +279,50 @@ set role authenticated;
 select pg_temp.check((select count(*) = 0 from public.buyouts), 'outsider sees no buyouts');
 reset role;
 
+-- People directory and invites ------------------------------------------------------
+select pg_temp.check((select count(*) >= 5 from public.people where user_id is not null), 'everyone who signed in is in the directory');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
+set role authenticated;
+insert into public.people (email, full_name, title, company) values ('New.Person@innocean.eu', 'Nina New', 'Executive Producer', 'North Films');
+select pg_temp.check((select email = 'new.person@innocean.eu' and user_id is null and created_by = auth.uid() from public.people where full_name = 'Nina New'), 'producer saves a new person');
+select pg_temp.refused($$update public.people set user_id = '00000000-0000-0000-0000-0000000000b1' where full_name = 'Nina New'$$, 'nobody links people to accounts by hand');
+insert into public.job_invites (job_id, person_id, role)
+select '11111111-1111-1111-1111-111111111111', id, 'creative' from public.people where email = 'new.person@innocean.eu';
+select pg_temp.check((select count(*) = 1 from public.job_invites), 'producer invites someone who has not signed in');
+select pg_temp.refused($$insert into public.job_invites (job_id, person_id, role)
+  select '11111111-1111-1111-1111-111111111111', id, 'account' from public.people where email = 'creative@innocean.eu'$$, 'people who signed in are added directly, not invited');
+select pg_temp.refused($$select public.admin_set_admin('00000000-0000-0000-0000-0000000000b1', true)$$, 'producer cannot make themselves admin');
+select pg_temp.refused($$select * from public.admin_sign_in_list()$$, 'producer cannot read the sign-in list');
+select pg_temp.refused($$select public.admin_allow('evil.com')$$, 'producer cannot widen sign-in');
+reset role;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000d1', false);
+set role authenticated;
+select pg_temp.refused($$insert into public.people (email) values ('x@innocean.eu')$$, 'creative cannot add to the directory');
+select pg_temp.check((select count(*) = 1 from public.job_invites), 'team sees pending invites');
+reset role;
+
+-- The invited person signs in for the first time and lands on the team.
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000000a9', 'new.person@innocean.eu', '{}');
+select pg_temp.check((select role = 'creative' from public.job_members where user_id = '00000000-0000-0000-0000-0000000000a9'), 'first sign-in turns the invite into a team place');
+select pg_temp.check((select count(*) = 0 from public.job_invites), 'the invite is used up');
+select pg_temp.check((select user_id = '00000000-0000-0000-0000-0000000000a9' and title = 'Executive Producer' from public.people where email = 'new.person@innocean.eu'), 'directory entry is linked and keeps its details');
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+select public.admin_allow('Freelance@Example.org', 'Freelance PM');
+select pg_temp.check((select count(*) = 1 from public.admin_sign_in_list() where value = 'freelance@example.org'), 'admin allows a single address');
+select public.admin_allow('partner.de');
+select pg_temp.check((select count(*) = 1 from public.admin_sign_in_list() where kind = 'domain' and value = 'partner.de'), 'admin allows a domain');
+select public.admin_disallow('partner.de');
+select pg_temp.check((select count(*) = 0 from public.admin_sign_in_list() where value = 'partner.de'), 'admin removes a domain');
+select pg_temp.refused($$select public.admin_allow('not valid')$$, 'odd values are refused');
+select public.admin_set_admin('00000000-0000-0000-0000-0000000000b1', true);
+select pg_temp.check((select is_admin from public.profiles where id = '00000000-0000-0000-0000-0000000000b1'), 'admin makes someone admin');
+select public.admin_set_admin('00000000-0000-0000-0000-0000000000b1', false);
+select pg_temp.refused($$select public.admin_set_admin('00000000-0000-0000-0000-0000000000a1', false)$$, 'the last admin stays');
+reset role;
+
 -- Outsider (allowed domain, not on the job) ------------------------------------
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false);
 set role authenticated;

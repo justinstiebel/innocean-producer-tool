@@ -143,8 +143,28 @@ ok("a new job points to the next step: add the team");
 await p.fill('form:has(input[name="email"]) input[name="email"]', users.account);
 await p.selectOption('form:has(input[name="email"]) select[name="role"]', "account");
 await p.click('button:has-text("Add")');
-await p.waitForSelector(`text=Added ${users.account}`);
+await p.waitForSelector(`text=Added ${fullNames.account}`);
 ok("producer adds an account person");
+
+{
+  // Someone who hasn't signed in yet: saved to the people list and invited.
+  const newbie = who("newbie");
+  await p.fill('form:has(input[name="email"]) input[name="email"]', newbie);
+  await p.fill('form:has(input[name="email"]) input[name="full_name"]', "Nina Newbie");
+  await p.selectOption('form:has(input[name="email"]) select[name="role"]', "creative");
+  await p.click('button:has-text("Add")');
+  await p.waitForSelector("text=They'll see the job the first time they sign in");
+  await p.reload();
+  await p.waitForSelector('li.person.invited:has-text("Nina Newbie") >> text=Hasn’t signed in yet');
+  // First sign-in turns the invite into a team place.
+  const { error } = await admin.auth.admin.createUser({ email: newbie, email_confirm: true });
+  assert.ifError(error);
+  await p.reload();
+  await p.waitForSelector('li.person:not(.invited):has-text("Nina Newbie")');
+  await p.locator('li.person:has-text("Nina Newbie") button:has-text("Remove")').click();
+  await p.waitForSelector('li.person:has-text("Nina Newbie")', { state: "detached" });
+  ok("someone who hasn't signed in is saved, invited, and joins on first sign-in");
+}
 
 {
   const sel = 'li.person:has-text("Anna Account") select[name="role"]';
@@ -157,11 +177,6 @@ ok("producer adds an account person");
   assert.equal(await p.locator(sel).inputValue(), "account");
   ok("changing a role saves straight away");
 }
-
-await p.fill('form:has(input[name="email"]) input[name="email"]', `ghost.${run}@innocean.eu`);
-await p.click('button:has-text("Add")');
-await p.waitForSelector("text=hasn't signed in yet");
-ok("adding someone who never signed in explains what to do");
 
 await p.selectOption('form:has(input[type="file"]) select', "bid");
 await p.setInputFiles('input[type="file"]', { name: "Bid Ölberg v1.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% test bid\n") });
@@ -452,6 +467,28 @@ ok("account person sees the job read-only, no upload, no team changes");
 const dlA = await account.context.request.get(`${APP}${href}`);
 assert.equal(dlA.status(), 200);
 ok("account person can open job files");
+
+// Admin area: only for admins, bottom left.
+{
+  assert.equal(await p.locator('a.nav-item:has-text("Admin")').count(), 0);
+  const { data: me } = await admin.from("profiles").select("id").eq("email", users.producer).single();
+  await admin.from("profiles").update({ is_admin: true }).eq("id", me.id);
+  await p.goto(`${APP}/admin`);
+  await p.waitForSelector('a.nav-item:has-text("Admin")');
+  await p.waitForSelector(`section#people >> text=${fullNames.account}`);
+  await p.waitForSelector("section#sign-in >> text=innocean.eu");
+  await p.waitForSelector(`section#jobs >> text=${jobNumber}`);
+  await p.fill('section#sign-in input[name="value"]:not([type="hidden"])', `freelancer.${run}@gmail.com`);
+  await p.click('section#sign-in button[aria-label="Allow"]');
+  await p.waitForSelector("text=can now sign in");
+  const { error: allowed } = await admin.auth.admin.createUser({ email: `freelancer.${run}@gmail.com`, email_confirm: true });
+  assert.ifError(allowed);
+  await shot(p, "16-admin");
+  await admin.from("profiles").update({ is_admin: false }).eq("id", me.id);
+  await a.goto(`${APP}/admin`);
+  await a.waitForSelector("text=could not be found");
+  ok("admin manages people, sign-in and jobs; others can't open Admin");
+}
 
 // Outsider: same company, not on the job.
 const outsider = await signIn(users.outsider);
