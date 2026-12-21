@@ -18,12 +18,22 @@ export async function GET(request: NextRequest) {
     if (!error) return NextResponse.redirect(`${base}${next}`);
   }
 
+  // Email links that carry a token hash work in any browser, not only the
+  // one that asked for the link (mail apps often open a different one).
+  const tokenHash = searchParams.get("token_hash");
+  const type = searchParams.get("type");
+  if (tokenHash && tokenHash.length <= 512 && (type === "email" || type === "magiclink")) {
+    const supabase = await createClient();
+    const { error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
+    if (!error) return NextResponse.redirect(`${base}${next}`);
+  }
+
   // A blocked address arrives here too ("not allowed to sign in").
   const blocked = (searchParams.get("error_description") ?? "").toLowerCase().includes("not allowed");
   const ip = request.headers.get("x-real-ip") ?? request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
   logSecurityEvent(blocked ? "auth.blocked_address" : "auth.callback_failed", {
     ip: fingerprint(ip),
-    error: searchParams.get("error") ?? (code ? "exchange_failed" : "no_code"),
+    error: searchParams.get("error") ?? (code ? "exchange_failed" : tokenHash ? "verify_failed" : "no_code"),
   });
   return NextResponse.redirect(`${base}/login?error=${blocked ? "no-profile" : "callback"}`);
 }
