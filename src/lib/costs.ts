@@ -3,18 +3,19 @@
 
 import type { BidStatus, BriefKind, CostCategory } from "./database.types";
 
-export const BRIEF_KINDS: BriefKind[] = ["client_brief", "creative_brief", "production_brief"];
+// In the order the work happens: the agency creative brief, then the production brief.
+export const BRIEF_KINDS: BriefKind[] = ["creative_brief", "production_brief", "client_brief"];
 
 export const BRIEF_KIND_LABELS: Record<BriefKind, string> = {
   client_brief: "Client brief",
-  creative_brief: "Creative brief",
-  production_brief: "Production brief",
+  creative_brief: "Agency creative brief",
+  production_brief: "Agency production brief",
 };
 
 export const BRIEF_KIND_HINTS: Record<BriefKind, string> = {
   client_brief: "What the client asked for, in their words. Account adds this.",
-  creative_brief: "The idea and how it should feel. Creatives add this.",
-  production_brief: "What we need made: films, lengths, shoot, delivery. Producers add this.",
+  creative_brief: "The idea and how it should feel. Comes first; creatives or producers upload it.",
+  production_brief: "What we need made: films, lengths, shoot, delivery. Vendors bid on this.",
 };
 
 export const BID_STATUSES: BidStatus[] = ["invited", "received", "shortlisted", "awarded", "declined"];

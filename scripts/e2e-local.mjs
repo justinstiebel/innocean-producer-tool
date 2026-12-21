@@ -249,19 +249,27 @@ ok("details and activity are folded; status change, upload and teammate are logg
 {
   await p.goto(`${jobUrl}/briefs`);
   const creative = 'section#creative_brief';
-  await p.fill(`${creative} textarea[name="body"]`, "Hero film, 60s. The TUCSON at dawn on a coastal road.");
-  await p.click(`${creative} button[aria-label="Save brief"]`);
-  await p.waitForSelector(`${creative} >> text=Version 1`);
-  await p.fill(`${creative} textarea[name="body"]`, "Hero film, 60s plus a 15s cut-down. The TUCSON at dawn on a coastal road.");
+  // Upload the brief document: version 1.
+  await p.setInputFiles(`${creative} input[type="file"]`, { name: "Creative brief TUCSON.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% creative brief\n") });
+  await p.click(`${creative} button[aria-label="Upload brief"]`);
+  await p.waitForSelector(`${creative} >> text=Saved as version 1`);
+  await p.waitForSelector(`${creative} .file-chip:has-text("Creative brief TUCSON.pdf")`);
+  // Add the readable text: version 2, same file.
+  await p.click(`${creative} summary:has-text("Type or paste the text instead")`);
+  await p.fill(`${creative} textarea[name="body"]`, "# Idea\nHero film, 60s. The TUCSON at dawn on a coastal road.\n- 60s hero\n- 15s cut-down");
   await p.fill(`${creative} input[name="change_note"]`, "Client added a 15s cut-down");
-  await p.click(`${creative} button[aria-label="Save new version"]`);
+  await p.click(`${creative} button[aria-label="Save as new version"]`);
   await p.waitForSelector(`${creative} >> text=Version 2`);
+  await p.reload();
+  await p.waitForSelector(`${creative} .brief-doc h3:has-text("Idea")`);
+  await p.waitForSelector(`${creative} .brief-doc li:has-text("15s cut-down")`);
+  await p.waitForSelector(`${creative} .file-chip:has-text("Creative brief TUCSON.pdf")`);
   await p.waitForSelector(`${creative} >> text=Earlier versions`);
   await p.waitForSelector(`${creative} >> text=Client added a 15s cut-down`);
   await shot(p, "09-briefs");
   await p.goto(jobUrl);
   await p.waitForSelector(".next-step >> text=Write the production brief");
-  ok("briefs save as versions; the next step moves on to the production brief");
+  ok("briefs are uploaded and versioned, with readable text; the next step moves on to the production brief");
 }
 
 // Phase 2: bids, comparison, flags, agency costs, bottom line.

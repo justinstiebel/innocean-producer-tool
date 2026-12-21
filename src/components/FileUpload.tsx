@@ -2,8 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createUploadClient } from "@/lib/supabase/client";
-import { prepareUpload, recordFile } from "@/app/jobs/actions";
+import { uploadJobFile } from "@/lib/upload-client";
 import { PrimaryButton } from "./PrimaryButton";
 import { FILE_KIND_LABELS, MAX_FILE_BYTES, formatBytes } from "@/lib/domain";
 import type { FileKind } from "@/lib/database.types";
@@ -26,25 +25,10 @@ export function FileUpload({ jobId, kinds }: { jobId: string; kinds: FileKind[] 
 
     setBusy(true);
     setMessage({});
-    const storage = createUploadClient().storage.from("job-files");
     const done: string[] = [];
     for (const file of files) {
-      // The server checks permission, type and size, then issues a
-      // one-time upload link; it checks the content again afterwards.
-      const ticket = await prepareUpload({ jobId, kind, name: file.name, size: file.size });
-      if (ticket.error || !ticket.path || !ticket.token || !ticket.id) {
-        setBusy(false);
-        return setMessage({ error: ticket.error ?? `Couldn't upload ${file.name}.` });
-      }
-      const { error } = await storage.uploadToSignedUrl(ticket.path, ticket.token, file, {
-        contentType: ticket.contentType,
-      });
-      if (error) {
-        setBusy(false);
-        return setMessage({ error: `Couldn't upload ${file.name}. Check the file type and size, then try again.` });
-      }
-      const result = await recordFile({ id: ticket.id, jobId, kind, name: file.name, path: ticket.path });
-      if (result.error) {
+      const result = await uploadJobFile(jobId, kind, file);
+      if ("error" in result) {
         setBusy(false);
         return setMessage({ error: result.error });
       }

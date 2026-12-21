@@ -48,6 +48,7 @@ export const COST_APPROVAL_LABELS: Record<CostApproval, string> = {
 
 export const FILE_KIND_LABELS: Record<FileKind, string> = {
   creative_brief: "Creative brief",
+  client_brief: "Client brief",
   script: "Script",
   production_brief: "Production brief",
   treatment: "Treatment",
@@ -91,6 +92,7 @@ export function canAddBrief(v: Viewer, kind: "client_brief" | "creative_brief" |
 export function uploadableKinds(v: Viewer): FileKind[] {
   if (canEditJob(v)) return FILE_KINDS;
   if (v.role === "creative") return ["creative_brief", "script"];
+  if (v.role === "account") return ["client_brief"];
   return [];
 }
 
@@ -487,7 +489,7 @@ export function initials(p: { full_name: string | null; email: string } | null |
 
 // File kinds grouped by the stage of the job they belong to.
 export const FILE_STAGES: { key: string; title: string; hint: string; kinds: FileKind[] }[] = [
-  { key: "briefing", title: "Briefing", hint: "Creative brief, scripts, production brief", kinds: ["creative_brief", "script", "production_brief"] },
+  { key: "briefing", title: "Briefing", hint: "Creative brief, scripts, production brief", kinds: ["creative_brief", "client_brief", "script", "production_brief"] },
   { key: "bidding", title: "Bids and treatments", hint: "What vendors send back", kinds: ["bid", "treatment"] },
   { key: "production", title: "Production", hint: "Timings, contracts and everything else", kinds: ["timing", "contract", "other"] },
 ];
