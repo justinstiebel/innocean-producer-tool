@@ -100,3 +100,24 @@ describe("calendar files", () => {
     expect(icsFileName("KSKBPE26-501 Shoot day / Hamburg")).toBe("KSKBPE26-501-Shoot-day-Hamburg.ics");
   });
 });
+
+import { daysCovered, monthGrid, shiftMonth, weekDays } from "./timings";
+
+describe("calendar helpers", () => {
+  it("lays out a month in Monday-first weeks", () => {
+    const g = monthGrid("2027-03");
+    expect(g[0][0]).toBe("2027-03-01");
+    expect(g.at(-1)!.at(-1)).toBe("2027-04-04");
+    expect(g.every((w) => w.length === 7)).toBe(true);
+  });
+  it("finds the days a date covers, in Berlin time", () => {
+    expect(daysCovered("2027-03-21T23:00:00.000Z", "2027-03-22T23:00:00.000Z", true)).toEqual(["2027-03-22", "2027-03-23"]);
+    expect(daysCovered("2027-03-10T09:00:00.000Z", "2027-03-10T23:00:00.000Z")).toEqual(["2027-03-10"]);
+    expect(daysCovered("2027-03-10T09:00:00.000Z", null)).toEqual(["2027-03-10"]);
+    expect(daysCovered("2027-03-10T09:00:00.000Z", "2027-03-10T23:00:00.000Z")).toEqual(["2027-03-10"]);
+  });
+  it("moves months and weeks", () => {
+    expect(shiftMonth("2027-01", -1)).toBe("2026-12");
+    expect(weekDays("2027-03-10")[0]).toBe("2027-03-08");
+  });
+});

@@ -150,6 +150,8 @@ export type TimingRow = {
   location: string | null;
   notes: string | null;
   attendees: string[];
+  source: string | null;
+  external_uid: string | null;
   sequence: number;
   created_by: string | null;
   created_at: string;
@@ -280,6 +282,8 @@ export type Database = {
           location?: string | null;
           notes?: string | null;
           attendees?: string[];
+          source?: string | null;
+          external_uid?: string | null;
         },
         {
           kind?: TimingKind;
@@ -290,6 +294,7 @@ export type Database = {
           location?: string | null;
           notes?: string | null;
           attendees?: string[];
+          source?: string | null;
         }
       >;
       people: Table<

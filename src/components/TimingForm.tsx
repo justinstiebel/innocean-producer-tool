@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { saveTiming } from "@/app/jobs/timing-actions";
+import { importCalendar, saveTiming } from "@/app/jobs/timing-actions";
 import type { FormState } from "@/lib/action-helpers";
 import { TIMING_KINDS, TIMING_KIND_LABELS } from "@/lib/timings";
 import { PrimaryButton } from "./PrimaryButton";
@@ -18,16 +18,19 @@ export type TimingDefaults = {
   location?: string;
   notes?: string;
   attendees?: string;
+  source?: string;
 };
 
 export function TimingForm({
   jobId,
   defaults = {},
   team = [],
+  vendors = [],
 }: {
   jobId: string;
   defaults?: TimingDefaults;
   team?: { email: string; name: string }[];
+  vendors?: string[];
 }) {
   const [state, action] = useActionState<FormState, FormData>(saveTiming, {});
   const v = (k: keyof TimingDefaults, d = "") => state.values?.[k] ?? (defaults[k] as string | undefined) ?? d;
@@ -50,6 +53,13 @@ export function TimingForm({
         <label style={{ flex: "3 1 240px" }}>
           What
           <input name="title" required maxLength={160} placeholder="e.g. Pre-production meeting" defaultValue={v("title")} />
+        </label>
+        <label style={{ flex: "1 1 160px" }}>
+          Whose date
+          <input name="source" maxLength={120} list={`${prefix}vendors`} placeholder="Agency" defaultValue={v("source")} />
+          <datalist id={`${prefix}vendors`}>
+            {vendors.map((name) => <option key={name} value={name} />)}
+          </datalist>
         </label>
         <label style={{ flex: "1 1 140px" }}>
           Type
@@ -110,6 +120,35 @@ export function TimingForm({
       <div className="row">
         <PrimaryButton label={editing ? "Save changes" : "Add to timings"} win={editing ? "Moved" : "On the calendar"} pendingLabel="Saving…" />
       </div>
+      {state.error && <p className="notice error" role="alert">{state.error}</p>}
+      {state.ok && <p className="notice ok" role="status">{state.ok}</p>}
+    </form>
+  );
+}
+
+// A vendor's calendar file (.ics): their dates come in under their name.
+export function ImportCalendarForm({ jobId, vendors }: { jobId: string; vendors: string[] }) {
+  const [state, action, pending] = useActionState<FormState, FormData>(importCalendar, {});
+  return (
+    <form action={action} className="stack-sm" id="import-calendar">
+      <input type="hidden" name="job_id" value={jobId} />
+      <div className="row" style={{ alignItems: "flex-end" }}>
+        <label style={{ flex: "2 1 200px" }}>
+          Whose calendar
+          <input name="source" required maxLength={120} list="import-vendors" placeholder="e.g. North Films" defaultValue={state.error ? state.values?.source ?? "" : ""} />
+          <datalist id="import-vendors">
+            {vendors.map((name) => <option key={name} value={name} />)}
+          </datalist>
+        </label>
+        <label style={{ flex: "3 1 240px" }}>
+          Calendar file (.ics)
+          <input name="calendar" type="file" required accept=".ics,text/calendar" />
+        </label>
+        <button type="submit" disabled={pending}>{pending ? "Reading…" : "Import dates"}</button>
+      </div>
+      <p className="faint small" style={{ margin: 0 }}>
+        Export it from Outlook, Google or Apple Calendar. Upload a newer file from the same vendor and their dates update; your own dates stay as they are.
+      </p>
       {state.error && <p className="notice error" role="alert">{state.error}</p>}
       {state.ok && <p className="notice ok" role="status">{state.ok}</p>}
     </form>

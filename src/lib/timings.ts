@@ -186,3 +186,77 @@ export function buildIcs(
 export function icsFileName(base: string): string {
   return `${base.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || "timings"}.ics`;
 }
+
+// ---------------------------------------------------------------------------
+// Calendar views
+// ---------------------------------------------------------------------------
+
+const addDays = (day: string, n: number) => {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+// The local days a date covers, first to last (capped at 62).
+export function daysCovered(startIso: string, endIso: string | null, allDay = false, tz = TIMEZONE): string[] {
+  const first = utcToZoned(startIso, tz).slice(0, 10);
+  let last = endIso ? utcToZoned(endIso, tz).slice(0, 10) : first;
+  // A timed event ending at midnight belongs to the day before.
+  if (!allDay && endIso && last > first && utcToZoned(endIso, tz).slice(11, 16) === "00:00") last = addDays(last, -1);
+  const out = [first];
+  while (out.length < 62 && out[out.length - 1] < last) out.push(addDays(out[out.length - 1], 1));
+  return out;
+}
+
+export function todayLocal(tz = TIMEZONE): string {
+  return utcToZoned(new Date().toISOString(), tz).slice(0, 10);
+}
+
+export function mondayOf(day: string): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  return addDays(day, -((d.getUTCDay() + 6) % 7));
+}
+
+// Weeks (Monday first) covering a month, as day strings.
+export function monthGrid(month: string): string[][] {
+  const first = `${month}-01`;
+  const start = mondayOf(first);
+  const weeks: string[][] = [];
+  let day = start;
+  do {
+    const week = Array.from({ length: 7 }, (_, i) => addDays(day, i));
+    weeks.push(week);
+    day = addDays(day, 7);
+  } while (day.slice(0, 7) === month);
+  return weeks;
+}
+
+export function weekDays(day: string): string[] {
+  const monday = mondayOf(day);
+  return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+}
+
+export function shiftMonth(month: string, n: number): string {
+  const [y, m] = month.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + n, 1));
+  return d.toISOString().slice(0, 7);
+}
+
+export { addDays as shiftDay };
+
+export function monthLabel(month: string): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", month: "long", year: "numeric" }).format(new Date(`${month}-01T00:00:00Z`));
+}
+
+export function dayLabel(day: string, style: "short" | "long" = "short"): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "UTC",
+    weekday: "short",
+    day: "numeric",
+    ...(style === "long" ? { month: "short" } : {}),
+  }).format(new Date(`${day}T00:00:00Z`));
+}
+
+export function timeLabel(iso: string, tz = TIMEZONE): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+}

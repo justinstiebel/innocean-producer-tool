@@ -394,7 +394,11 @@ ok("details and activity are folded; status change, upload and teammate are logg
   assert.match(await p.inputValue('#add textarea[name="attendees"]'), new RegExp(users.account.replace(/[.]/g, "\\.")));
   await p.click('#add button[aria-label="Add to timings"]');
   await p.waitForSelector("text=Added to the timings.");
+  // The month view opens on the month of the next date.
   await p.reload();
+  await p.waitForSelector(".cal-nav >> text=March 2027");
+  await p.waitForSelector(".cal-pill >> text=Pre-production meeting");
+  await p.goto(`${jobUrl}/timings?view=list`);
   await p.waitForSelector(".timing >> text=Pre-production meeting");
   await p.waitForSelector(".timing >> text=Tue 2 Mar, 10:00–12:00");
   await p.waitForSelector(".timing >> text=2 invited");
@@ -418,9 +422,39 @@ ok("details and activity are folded; status change, upload and teammate are logg
   const again = (await (await producer.context.request.get(`${APP}${href}`)).text()).replace(/\r\n /g, "");
   assert.match(again, /SEQUENCE:1/);
   assert.match(again, /DTSTART:20270302T130000Z/);
-  await p.reload();
-  await shot(p, "14-timings");
   ok("moving a date updates the same invite");
+
+  // A vendor's calendar comes in under their name; a newer file updates it.
+  const vendorIcs = (shootEnd) => [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "X-WR-CALNAME:North Films",
+    "BEGIN:VEVENT", "UID:shoot@north", "SUMMARY:Shoot days", "DTSTART;VALUE=DATE:20270322", `DTEND;VALUE=DATE:${shootEnd}`, "END:VEVENT",
+    "BEGIN:VEVENT", "UID:ppm@north", "SUMMARY:PPM at North", "DTSTART;TZID=W. Europe Standard Time:20270310T100000", "DTEND;TZID=W. Europe Standard Time:20270310T120000", "END:VEVENT",
+    "BEGIN:VEVENT", "UID:weekly@north", "SUMMARY:Weekly call", "DTSTART:20270301T090000Z", "RRULE:FREQ=WEEKLY", "END:VEVENT",
+    "END:VCALENDAR",
+  ].join("\r\n");
+  const importIcs = async (body) => {
+    await p.fill('#import-calendar input[name="source"]', "North Films");
+    await p.setInputFiles('#import-calendar input[name="calendar"]', { name: "north.ics", mimeType: "text/calendar", buffer: Buffer.from(body) });
+    await p.click('#import-calendar button:has-text("Import dates")');
+  };
+  await p.goto(`${jobUrl}/timings`);
+  await importIcs(vendorIcs("20270324"));
+  await p.waitForSelector("text=From North Films: 2 added. 1 repeating event was left out.");
+  await p.reload();
+  await p.waitForSelector(".cal-pill.src-0 >> text=PPM at North");
+  assert.equal(await p.locator(".cal-pill >> text=Shoot days").count(), 2);
+  await importIcs(vendorIcs("20270325"));
+  await p.waitForSelector("text=From North Films: 1 updated.");
+  await p.reload();
+  assert.equal(await p.locator(".cal-pill >> text=Shoot days").count(), 3);
+  await shot(p, "14-timings");
+  await p.click('.cal-filter a:has-text("Agency")');
+  await p.waitForURL(/who=agency/);
+  assert.equal(await p.locator(".cal-pill >> text=Shoot days").count(), 0);
+  await p.waitForSelector(".cal-pill >> text=Pre-production meeting");
+  await p.click('.segmented-links a:has-text("Week")');
+  await p.waitForSelector(".cal-week");
+  ok("vendor calendars import in their own colour, update on re-upload, and filter by whose dates");
 
   // Buyouts: added on the job, listed across jobs by urgency.
   await p.goto(`${jobUrl}/buyouts`);
@@ -489,8 +523,9 @@ ok("account person sees the job read-only, no upload, no team changes");
   await a.waitForSelector(".logline");
   assert.equal(await a.locator('summary:has-text("Correct the summary")').count(), 0);
   ok("account opens the client view and reads treatments, without editing");
-  await a.goto(`${jobUrl}/timings`);
+  await a.goto(`${jobUrl}/timings?view=list`);
   await a.waitForSelector(".timing >> text=Pre-production meeting");
+  assert.equal(await a.locator("#import-calendar").count(), 0);
   assert.equal(await a.locator('a:has-text("Send invite")').count(), 0);
   const plain = await account.context.request.get(`${APP}/jobs/${new URL(jobUrl).pathname.split("/")[2]}/timings/ics`);
   assert.doesNotMatch(await plain.text(), /ATTENDEE|METHOD:REQUEST/);

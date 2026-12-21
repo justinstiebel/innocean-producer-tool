@@ -26,6 +26,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (eventId) {
     if (!UUID.test(eventId)) return new NextResponse("Not found", { status: 404 });
     query = query.eq("id", eventId);
+  } else {
+    // ?who=agency or ?who=<vendor>: only those dates.
+    const who = request.nextUrl.searchParams.get("who");
+    if (who === "agency") query = query.is("source", null);
+    else if (who) query = query.eq("source", who.slice(0, 120));
   }
   const { data } = await query;
   const timings = (data ?? []) as TimingRow[];
@@ -43,7 +48,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const ics = buildIcs(
     timings.map((t) => ({
       id: t.id,
-      title: `${prefix}${t.title}`,
+      title: `${prefix}${t.source ? `${t.source}: ` : ""}${t.title}`,
       startsAt: t.starts_at,
       endsAt: t.ends_at,
       allDay: t.all_day,

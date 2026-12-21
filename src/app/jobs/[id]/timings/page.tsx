@@ -1,29 +1,55 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarDays, CalendarPlus, MapPin, PencilLine, Plus, Send, Trash2, Users } from "lucide-react";
+import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Import, MapPin, PencilLine, Plus, Send, Trash2, Users } from "lucide-react";
 import { Accordion, Section } from "@/components/Section";
-import { TimingForm } from "@/components/TimingForm";
+import { ImportCalendarForm, TimingForm } from "@/components/TimingForm";
 import { requireUser } from "@/lib/session";
 import { canEditJob, personName } from "@/lib/domain";
-import { TIMEZONE, TIMING_KIND_LABELS, formatWhen, utcToZoned, weekOf } from "@/lib/timings";
+import {
+  TIMEZONE,
+  TIMING_KIND_LABELS,
+  dayLabel,
+  daysCovered,
+  formatWhen,
+  monthGrid,
+  monthLabel,
+  shiftDay,
+  shiftMonth,
+  timeLabel,
+  todayLocal,
+  utcToZoned,
+  weekDays,
+  weekOf,
+} from "@/lib/timings";
 import type { JobMemberRow, JobRow, ProfileRow, TimingRow } from "@/lib/database.types";
 import { deleteTiming } from "../../timing-actions";
 
 export const instant = false;
 
-export default async function TimingsPage({ params }: { params: Promise<{ id: string }> }) {
+type View = "month" | "week" | "list";
+const AGENCY = "agency";
+
+export default async function TimingsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ view?: string; at?: string; who?: string }>;
+}) {
   const { id } = await params;
+  const sp = await searchParams;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const { supabase, profile } = await requireUser();
 
-  const { data: jobData } = await supabase.from("jobs").select("*").eq("id", id).maybeSingle();
-  if (!jobData) notFound();
-  const job = jobData as JobRow;
-
-  const [{ data: tData }, { data: mData }] = await Promise.all([
+  const [{ data: jobData }, { data: tData }, { data: mData }, { data: bData }] = await Promise.all([
+    supabase.from("jobs").select("*").eq("id", id).maybeSingle(),
     supabase.from("timings").select("*").eq("job_id", id).order("starts_at"),
     supabase.from("job_members").select("*").eq("job_id", id),
+    supabase.from("bids").select("vendor").eq("job_id", id),
   ]);
-  const timings = (tData ?? []) as TimingRow[];
+  if (!jobData) notFound();
+  const job = jobData as JobRow;
+  const all = (tData ?? []) as TimingRow[];
   const members = (mData ?? []) as JobMemberRow[];
   const myRole = members.find((m) => m.user_id === profile.id)?.role ?? null;
   const editable = canEditJob({ role: myRole, isAdmin: profile.is_admin });
@@ -33,9 +59,56 @@ export default async function TimingsPage({ params }: { params: Promise<{ id: st
     : { data: [] };
   const team = ((peopleData ?? []) as ProfileRow[]).map((p) => ({ email: p.email, name: personName(p) }));
 
+  // Whose calendars are on this job: the agency, then each vendor.
+  const sources = [...new Set(all.map((t) => t.source).filter((s): s is string => Boolean(s)))].sort((a, b) => a.localeCompare(b));
+  const vendorNames = [...new Set([...sources, ...((bData ?? []) as { vendor: string }[]).map((b) => b.vendor)])].sort((a, b) => a.localeCompare(b));
+  const tone = (source: string | null) => (source ? `src-${sources.indexOf(source) % 6}` : "src-agency");
+
+  const who = sp.who && (sp.who === AGENCY || sources.includes(sp.who)) ? sp.who : "all";
+  const timings = all.filter((t) => (who === "all" ? true : who === AGENCY ? !t.source : t.source === who));
+
   const now = new Date().toISOString();
+  const today = todayLocal();
   const isPast = (t: TimingRow) => (t.ends_at ?? t.starts_at) < now;
   const next = timings.find((t) => !isPast(t));
+
+  const view: View = sp.view === "week" || sp.view === "list" ? sp.view : "month";
+  const anchor = next ? utcToZoned(next.starts_at).slice(0, 10) : today;
+  const at =
+    view === "month"
+      ? /^\d{4}-\d{2}$/.test(sp.at ?? "") ? sp.at! : anchor.slice(0, 7)
+      : /^\d{4}-\d{2}-\d{2}$/.test(sp.at ?? "") ? sp.at! : anchor;
+
+  const href = (p: { view?: View; at?: string | null; who?: string }) => {
+    const q = new URLSearchParams();
+    const v = p.view ?? view;
+    if (v !== "month") q.set("view", v);
+    const a = p.at === undefined ? (p.view && p.view !== view ? null : at) : p.at;
+    if (a) q.set("at", a);
+    const w = p.who ?? who;
+    if (w !== "all") q.set("who", w);
+    const s = q.toString();
+    return `/jobs/${job.id}/timings${s ? `?${s}` : ""}`;
+  };
+
+  // Each date under every day it covers.
+  const byDay = new Map<string, TimingRow[]>();
+  for (const t of timings) {
+    for (const d of daysCovered(t.starts_at, t.ends_at, t.all_day)) {
+      if (!byDay.has(d)) byDay.set(d, []);
+      byDay.get(d)!.push(t);
+    }
+  }
+
+  const pill = (t: TimingRow, day: string) => {
+    const first = daysCovered(t.starts_at, t.ends_at, t.all_day)[0] === day;
+    return (
+      <Link key={t.id} href={`${href({ view: "list", at: null })}#t-${t.id}`} className={`cal-pill ${tone(t.source)}${isPast(t) ? " past" : ""}`} title={`${t.title} · ${formatWhen(t.starts_at, t.ends_at, t.all_day)}${t.source ? ` · ${t.source}` : ""}`}>
+        {!t.all_day && first && <span className="cal-time">{timeLabel(t.starts_at)}</span>}
+        <span className="cal-title">{t.title}</span>
+      </Link>
+    );
+  };
 
   const weeks = new Map<string, { label: string; items: TimingRow[] }>();
   for (const t of timings) {
@@ -60,53 +133,137 @@ export default async function TimingsPage({ params }: { params: Promise<{ id: st
       location: t.location ?? "",
       notes: t.notes ?? "",
       attendees: t.attendees.join(", "),
+      source: t.source ?? "",
     };
   };
 
-  return (
-    <>
-      <div className="stack-lg">
-        <div className="page-head">
-          <div className="spread">
-            <h1>Timings</h1>
-            {timings.length > 0 && (
-              <a className="button" href={`/jobs/${job.id}/timings/ics`} download>
-                <CalendarDays size={16} strokeWidth={1.75} aria-hidden="true" />
-                Add all to my calendar
-              </a>
-            )}
-          </div>
-          <div className="meta">
-            <span>{job.job_number}</span>
-            <span className="dot-sep">Times in {TIMEZONE.replace("_", " ")} time</span>
-          </div>
-        </div>
+  const icsHref = `/jobs/${job.id}/timings/ics${who !== "all" ? `?who=${encodeURIComponent(who)}` : ""}`;
 
-        {next && (
-          <div className="next-step">
-            <span className="label">Next</span>
-            <span style={{ flex: 1 }}>
-              <strong>{next.title}</strong>
-              <span className="muted"> · {formatWhen(next.starts_at, next.ends_at, next.all_day)}</span>
-            </span>
+  return (
+    <div className="stack-lg">
+      <div className="page-head">
+        <div className="spread">
+          <h1>Timings</h1>
+          {timings.length > 0 && (
+            <a className="button" href={icsHref} download>
+              <CalendarDays size={16} strokeWidth={1.75} aria-hidden="true" />
+              {who === "all" ? "Add all to my calendar" : "Add these to my calendar"}
+            </a>
+          )}
+        </div>
+        <div className="meta">
+          <span>{job.job_number}</span>
+          <span className="dot-sep">Times in {TIMEZONE.replace("_", " ")} time</span>
+          <span className="dot-sep">{all.length} {all.length === 1 ? "date" : "dates"}</span>
+        </div>
+      </div>
+
+      {next && (
+        <div className="next-step">
+          <span className="label">Next</span>
+          <span style={{ flex: 1 }}>
+            <strong>{next.title}</strong>
+            <span className="muted"> · {formatWhen(next.starts_at, next.ends_at, next.all_day)}{next.source ? ` · ${next.source}` : ""}</span>
+          </span>
+        </div>
+      )}
+
+      <div className="cal-toolbar">
+        <nav className="segmented-links" aria-label="View">
+          {(["month", "week", "list"] as const).map((v) => (
+            <Link key={v} href={href({ view: v })} aria-current={v === view ? "page" : undefined}>
+              {v === "month" ? "Month" : v === "week" ? "Week" : "List"}
+            </Link>
+          ))}
+        </nav>
+        {(sources.length > 0 || who !== "all") && (
+          <nav className="cal-filter" aria-label="Whose dates">
+            <Link href={href({ who: "all" })} aria-current={who === "all" ? "page" : undefined}>Everyone</Link>
+            <Link href={href({ who: AGENCY })} aria-current={who === AGENCY ? "page" : undefined}>
+              <span className="dot src-agency" aria-hidden="true" /> Agency
+            </Link>
+            {sources.map((s) => (
+              <Link key={s} href={href({ who: s })} aria-current={who === s ? "page" : undefined}>
+                <span className={`dot ${tone(s)}`} aria-hidden="true" /> {s}
+              </Link>
+            ))}
+          </nav>
+        )}
+        {view !== "list" && (
+          <div className="cal-nav">
+            <Link className="button icon-only quiet" aria-label="Earlier" href={href({ at: view === "month" ? shiftMonth(at, -1) : shiftDay(at, -7) })}>
+              <ChevronLeft size={16} aria-hidden="true" />
+            </Link>
+            <strong>{view === "month" ? monthLabel(at) : `${dayLabel(weekDays(at)[0], "long")} – ${dayLabel(weekDays(at)[6], "long")}`}</strong>
+            <Link className="button icon-only quiet" aria-label="Later" href={href({ at: view === "month" ? shiftMonth(at, 1) : shiftDay(at, 7) })}>
+              <ChevronRight size={16} aria-hidden="true" />
+            </Link>
+            <Link className="small" href={href({ at: view === "month" ? today.slice(0, 7) : today })}>Today</Link>
           </div>
         )}
+      </div>
 
+      {view === "month" && (
+        <div className="cal-month" role="table" aria-label={monthLabel(at)}>
+          <div className="cal-row cal-head" role="row">
+            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <span key={d} role="columnheader">{d}</span>)}
+          </div>
+          {monthGrid(at).map((week) => (
+            <div className="cal-row" role="row" key={week[0]}>
+              {week.map((day) => {
+                const items = byDay.get(day) ?? [];
+                const out = day.slice(0, 7) !== at;
+                return (
+                  <div key={day} role="cell" className={`cal-day${out ? " out" : ""}${day === today ? " today" : ""}`}>
+                    <Link className="cal-date" href={href({ view: "week", at: day })} aria-label={`Week of ${dayLabel(day, "long")}`}>
+                      {Number(day.slice(8))}
+                    </Link>
+                    {items.slice(0, 3).map((t) => pill(t, day))}
+                    {items.length > 3 && (
+                      <Link className="cal-more" href={href({ view: "week", at: day })}>+{items.length - 3} more</Link>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      )}
 
-        {timings.length === 0 ? (
-          <p className="muted">{editable ? "No dates yet. Add the first one below." : "No dates yet."}</p>
+      {view === "week" && (
+        <div className="cal-week">
+          {weekDays(at).map((day) => {
+            const items = byDay.get(day) ?? [];
+            return (
+              <div key={day} className={`cal-wday${day === today ? " today" : ""}`}>
+                <div className="cal-wday-head">{dayLabel(day, "long")}</div>
+                {items.length ? items.map((t) => pill(t, day)) : <span className="faint small">–</span>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {view === "list" &&
+        (timings.length === 0 ? (
+          <p className="muted">{editable ? "No dates yet. Add the first one below, or import a vendor's calendar." : "No dates yet."}</p>
         ) : (
           [...weeks.entries()].map(([key, week]) => (
             <Section key={key} id={`w-${key}`} icon={CalendarDays} title={week.label}>
               <div className="section-body">
                 <ul className="timing-list">
                   {week.items.map((t) => (
-                    <li key={t.id} className={`timing${isPast(t) ? " past" : ""}`}>
+                    <li key={t.id} id={`t-${t.id}`} className={`timing${isPast(t) ? " past" : ""}`}>
                       <div className="timing-main">
                         <span className={`tag kind-${t.kind}`}>{TIMING_KIND_LABELS[t.kind]}</span>
                         <div className="timing-text">
                           <strong>{t.title}</strong>
-                          <span className="muted small">{formatWhen(t.starts_at, t.ends_at, t.all_day)}</span>
+                          <span className="muted small">
+                            {formatWhen(t.starts_at, t.ends_at, t.all_day)}
+                            <span className="dot-sep">
+                              <span className={`dot ${tone(t.source)}`} aria-hidden="true" /> {t.source ?? "Agency"}
+                            </span>
+                          </span>
                           {(t.location || t.attendees.length > 0) && (
                             <span className="faint small row" style={{ gap: 12 }}>
                               {t.location && (
@@ -135,8 +292,12 @@ export default async function TimingsPage({ params }: { params: Promise<{ id: st
                         </div>
                       </div>
                       {editable && (
-                        <Accordion icon={PencilLine} title="Change or remove" summary={t.sequence ? `Changed ${t.sequence}×` : undefined}>
-                          <TimingForm jobId={job.id} defaults={defaultsFor(t)} team={team} />
+                        <Accordion
+                          icon={PencilLine}
+                          title="Change or remove"
+                          summary={t.external_uid ? `From ${t.source}'s calendar; a new upload overwrites changes` : t.sequence ? `Changed ${t.sequence}×` : undefined}
+                        >
+                          <TimingForm jobId={job.id} defaults={defaultsFor(t)} team={team} vendors={vendorNames} />
                           <form action={deleteTiming} className="row" style={{ marginTop: 12 }}>
                             <input type="hidden" name="job_id" value={job.id} />
                             <input type="hidden" name="id" value={t.id} />
@@ -152,23 +313,33 @@ export default async function TimingsPage({ params }: { params: Promise<{ id: st
               </div>
             </Section>
           ))
-        )}
+        ))}
 
-        {editable && (
+      {view !== "list" && timings.length === 0 && (
+        <p className="muted">{editable ? "No dates yet. Add the first one below, or import a vendor's calendar." : "No dates yet."}</p>
+      )}
+
+      {editable && (
+        <>
           <Section id="add" icon={Plus} title="Add a date" description="Meetings, reviews, deadlines, shoot days and deliveries.">
             <div className="section-body padded">
-              <TimingForm jobId={job.id} team={team} />
+              <TimingForm jobId={job.id} team={team} vendors={vendorNames} />
             </div>
           </Section>
-        )}
+          <Section id="import" icon={Import} title="Import a vendor's calendar" description="Their dates appear alongside yours, in their own colour.">
+            <div className="section-body padded">
+              <ImportCalendarForm jobId={job.id} vendors={vendorNames} />
+            </div>
+          </Section>
+        </>
+      )}
 
-        {editable && timings.some((t) => t.attendees.length) && (
-          <p className="faint small">
-            Send invite downloads a calendar invitation with the people already filled in. Open it and press Send in Outlook or your calendar,
-            so it goes out from you. After a change, send it again and calendars update the same meeting.
-          </p>
-        )}
-      </div>
-    </>
+      {editable && view === "list" && timings.some((t) => t.attendees.length) && (
+        <p className="faint small">
+          Send invite downloads a calendar invitation with the people already filled in. Open it and press Send in Outlook or your calendar,
+          so it goes out from you. After a change, send it again and calendars update the same meeting.
+        </p>
+      )}
+    </div>
   );
 }

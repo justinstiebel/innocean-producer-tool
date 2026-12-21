@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { TOO_FAST, dbError, signedInWriter, typed, uuid, type FormState } from "@/lib/action-helpers";
 import { TIMING_KINDS, parseAttendees, zonedToUtc } from "@/lib/timings";
-import type { TimingKind } from "@/lib/database.types";
+import { MAX_ICS_BYTES, MAX_IMPORTED_EVENTS, parseIcs } from "@/lib/ics-import";
+import type { TimingKind, TimingRow } from "@/lib/database.types";
 
 function str(form: FormData, key: string): string {
   const v = form.get(key);
@@ -18,6 +19,7 @@ const base = z.object({
   title: z.string().min(1, "Give it a name, e.g. Pre-production meeting.").max(160, "Keep the name under 160 characters."),
   location: z.string().max(200, "Keep the place under 200 characters."),
   notes: z.string().max(2000, "Keep the notes under 2,000 characters."),
+  source: z.string().max(120, "Keep the name under 120 characters."),
 });
 
 // Reads the date and time fields into UTC start and end.
@@ -58,6 +60,7 @@ export async function saveTiming(_prev: FormState, form: FormData): Promise<Form
     title: str(form, "title"),
     location: str(form, "location"),
     notes: str(form, "notes"),
+    source: str(form, "source"),
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form.", values: typed(form) };
   const when = readWhen(form);
@@ -71,6 +74,7 @@ export async function saveTiming(_prev: FormState, form: FormData): Promise<Form
     title: parsed.data.title,
     location: parsed.data.location || null,
     notes: parsed.data.notes || null,
+    source: parsed.data.source || null,
     attendees: emails,
     ...when,
   };
@@ -85,8 +89,7 @@ export async function saveTiming(_prev: FormState, form: FormData): Promise<Form
     if (error) return { error: dbError(error.message, { action: "addTiming", user: profile.id }), values: typed(form) };
   }
 
-  revalidatePath(`/jobs/${parsed.data.job_id}/timings`);
-  revalidatePath(`/jobs/${parsed.data.job_id}`);
+  revalidatePath(`/jobs/${parsed.data.job_id}`, "layout");
   return { ok: id ? "Saved. Send the invite again so calendars update." : "Added to the timings." };
 }
 
@@ -97,6 +100,87 @@ export async function deleteTiming(form: FormData): Promise<void> {
   if (limited || !jobId.success || !id.success) redirect("/jobs");
   const { error } = await supabase.from("timings").delete().eq("id", id.data);
   if (error) dbError(error.message, { action: "deleteTiming", user: profile.id });
-  revalidatePath(`/jobs/${jobId.data}/timings`);
-  redirect(`/jobs/${jobId.data}/timings`);
+  revalidatePath(`/jobs/${jobId.data}`, "layout");
+  redirect(`/jobs/${jobId.data}/timings?view=list`);
+}
+
+// A vendor's calendar file, read into the job's timings under the vendor's
+// name. Uploading a newer file from the same vendor updates their dates and
+// removes the ones they took out; the agency's own dates are never touched.
+export async function importCalendar(_prev: FormState, form: FormData): Promise<FormState> {
+  const { supabase, profile, limited } = await signedInWriter();
+  if (limited) return { error: TOO_FAST, values: typed(form) };
+  const jobId = uuid.safeParse(str(form, "job_id"));
+  if (!jobId.success) return { error: "Unknown job." };
+  const source = str(form, "source").slice(0, 120);
+  if (!source) return { error: "Say whose calendar this is, e.g. North Films.", values: typed(form) };
+  const file = form.get("calendar");
+  if (!(file instanceof File) || file.size === 0) return { error: "Choose the calendar file (.ics).", values: typed(form) };
+  if (file.size > MAX_ICS_BYTES) return { error: "That calendar file is too big. Export just this job's dates.", values: typed(form) };
+  const text = await file.text();
+  if (!/BEGIN:VCALENDAR/i.test(text)) return { error: "That isn't a calendar file. Export it as .ics from Outlook, Google or Apple Calendar.", values: typed(form) };
+
+  const parsed = parseIcs(text);
+  if (!parsed.events.length) {
+    return {
+      error: parsed.skippedRepeating
+        ? "The file only has repeating events. Add the dates one by one instead."
+        : "No dates found in that file.",
+      values: typed(form),
+    };
+  }
+  if (parsed.events.length > MAX_IMPORTED_EVENTS) return { error: `That's more than ${MAX_IMPORTED_EVENTS} dates. Export just this job's dates.`, values: typed(form) };
+
+  const ctx = { action: "importCalendar", user: profile.id };
+  const { data: existingData, error: readError } = await supabase
+    .from("timings")
+    .select("*")
+    .eq("job_id", jobId.data)
+    .eq("source", source)
+    .not("external_uid", "is", null);
+  if (readError) return { error: dbError(readError.message, ctx), values: typed(form) };
+  const existing = new Map(((existingData ?? []) as TimingRow[]).map((t) => [t.external_uid!, t]));
+
+  let added = 0;
+  let changed = 0;
+  const inserts = [];
+  for (const e of parsed.events) {
+    const row = { title: e.title, starts_at: e.startsAt, ends_at: e.endsAt, all_day: e.allDay, location: e.location, notes: e.notes };
+    const old = existing.get(e.uid);
+    if (!old) {
+      inserts.push({ ...row, job_id: jobId.data, kind: e.kind, source, external_uid: e.uid });
+      continue;
+    }
+    existing.delete(e.uid);
+    const same =
+      old.title === row.title &&
+      new Date(old.starts_at).getTime() === new Date(row.starts_at).getTime() &&
+      (old.ends_at ? new Date(old.ends_at).getTime() : null) === (row.ends_at ? new Date(row.ends_at).getTime() : null) &&
+      old.all_day === row.all_day &&
+      old.location === row.location &&
+      old.notes === row.notes;
+    if (same) continue;
+    const { error } = await supabase.from("timings").update(row).eq("id", old.id);
+    if (error) return { error: dbError(error.message, ctx), values: typed(form) };
+    changed++;
+  }
+  if (inserts.length) {
+    const { error } = await supabase.from("timings").insert(inserts);
+    if (error) return { error: dbError(error.message, ctx), values: typed(form) };
+    added = inserts.length;
+  }
+  const gone = [...existing.values()].map((t) => t.id);
+  if (gone.length) {
+    const { error } = await supabase.from("timings").delete().in("id", gone);
+    if (error) return { error: dbError(error.message, ctx), values: typed(form) };
+  }
+
+  revalidatePath(`/jobs/${jobId.data}`, "layout");
+  const parts = [
+    added && `${added} added`,
+    changed && `${changed} updated`,
+    gone.length && `${gone.length} removed`,
+  ].filter(Boolean);
+  const skipped = parsed.skippedRepeating ? ` ${parsed.skippedRepeating} repeating ${parsed.skippedRepeating === 1 ? "event was" : "events were"} left out.` : "";
+  return { ok: `From ${source}: ${parts.length ? parts.join(", ") : "nothing changed"}.${skipped}` };
 }
