@@ -249,6 +249,36 @@ set role authenticated;
 select pg_temp.check((select count(*) = 0 from public.timings), 'outsider sees no timings');
 reset role;
 
+-- Phase 5: buyouts -----------------------------------------------------------------
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
+set role authenticated;
+insert into public.buyouts (job_id, kind, name, holder, media, territories, starts_on, ends_on, fee)
+values ('11111111-1111-1111-1111-111111111111', 'actor', 'Lead actress', 'Agentur X', '{tv,online}', 'DACH', '2027-03-01', '2028-02-29', 12000);
+select pg_temp.check((select created_by = auth.uid() from public.buyouts), 'producer adds a buyout');
+select pg_temp.refused($$update public.buyouts set ends_on = '2026-01-01'$$, 'a buyout cannot end before it starts');
+select pg_temp.refused($$update public.buyouts set media = '{billboards}'$$, 'media must be a known channel');
+select pg_temp.refused($$update public.buyouts set created_by = '00000000-0000-0000-0000-0000000000a1'$$, 'author is not set by hand');
+select pg_temp.refused($$update public.buyouts set fee = -5$$, 'fees cannot be negative');
+update public.buyouts set ends_on = '2028-03-31';
+select pg_temp.check((select ends_on = '2028-03-31' from public.buyouts), 'producer changes the period');
+reset role;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false);
+set role authenticated;
+select pg_temp.check((select count(*) = 1 from public.buyouts), 'account sees the buyouts');
+select pg_temp.refused($$insert into public.buyouts (job_id, name, starts_on) values ('11111111-1111-1111-1111-111111111111', 'Sneaky', '2027-01-01')$$, 'account cannot add buyouts');
+reset role;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000d1', false);
+set role authenticated;
+select pg_temp.check((select count(*) = 0 from public.buyouts), 'creative does not see buyout fees');
+reset role;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false);
+set role authenticated;
+select pg_temp.check((select count(*) = 0 from public.buyouts), 'outsider sees no buyouts');
+reset role;
+
 -- Outsider (allowed domain, not on the job) ------------------------------------
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false);
 set role authenticated;

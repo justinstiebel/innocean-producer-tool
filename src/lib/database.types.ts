@@ -153,6 +153,43 @@ export type TimingRow = {
   updated_at: string;
 };
 
+export type BuyoutKind = "actor" | "voice" | "music" | "stock" | "location" | "other";
+
+export type BuyoutRow = {
+  id: string;
+  job_id: string;
+  kind: BuyoutKind;
+  name: string;
+  holder: string | null;
+  media: string[];
+  territories: string | null;
+  starts_on: string;
+  ends_on: string | null;
+  fee: number | null;
+  currency: string;
+  extension_terms: string | null;
+  notes: string | null;
+  file_id: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+type BuyoutWrite = {
+  kind?: BuyoutKind;
+  name?: string;
+  holder?: string | null;
+  media?: string[];
+  territories?: string | null;
+  starts_on?: string;
+  ends_on?: string | null;
+  fee?: number | null;
+  currency?: string;
+  extension_terms?: string | null;
+  notes?: string | null;
+  file_id?: string | null;
+};
+
 export type SummarySource = "ai" | "manual";
 
 export type TreatmentRow = {
@@ -231,6 +268,7 @@ export type Database = {
           attendees?: string[];
         }
       >;
+      buyouts: Table<BuyoutRow, BuyoutWrite & { job_id: string; name: string; starts_on: string }, BuyoutWrite>;
       treatments: Table<
         TreatmentRow,
         { job_id: string; file_id: string; vendor: string; bid_id?: string | null },
@@ -257,6 +295,7 @@ export type Database = {
       cost_category: CostCategory;
       summary_source: SummarySource;
       timing_kind: TimingKind;
+      buyout_kind: BuyoutKind;
     };
     CompositeTypes: { [_ in never]: never };
   };

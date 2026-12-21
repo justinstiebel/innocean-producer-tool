@@ -414,6 +414,14 @@ export function describeAudit(entry: Pick<AuditRow, "action" | "entity" | "detai
     return title ? `updated "${title}"` : "updated a date";
   }
 
+  if (entry.entity === "buyouts") {
+    const name = str(d.name) || str((d.name as { to?: string } | undefined)?.to);
+    if (entry.action === "insert") return `added the buyout for ${str(d.name)}`;
+    if (entry.action === "delete") return `removed the buyout for ${str(d.name)}`;
+    if (d.ends_on || d.starts_on) return name ? `changed the period of the ${name} buyout` : "changed a buyout period";
+    return name ? `updated the ${name} buyout` : "updated a buyout";
+  }
+
   if (entry.entity === "treatments") {
     if (entry.action === "insert") return `added a treatment from ${str(d.vendor)}`;
     if (entry.action === "delete") return `removed the treatment from ${str(d.vendor)}`;

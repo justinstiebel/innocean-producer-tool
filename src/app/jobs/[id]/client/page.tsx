@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
 import { Lock } from "lucide-react";
-import { AppShell } from "@/components/AppShell";
 import { PrintButton } from "@/components/PrintButton";
 import { requireUser } from "@/lib/session";
 import { canSeeCosts, formatMoney } from "@/lib/domain";
@@ -22,13 +21,12 @@ export default async function ClientViewPage({ params }: { params: Promise<{ id:
   const job = jobData as JobRow;
   const { data: me } = await supabase.from("job_members").select("role").eq("job_id", id).eq("user_id", profile.id).maybeSingle();
   const viewer = { role: me?.role ?? null, isAdmin: profile.is_admin };
-  const crumbs = [{ label: "Jobs", href: "/jobs" }, { label: job.title, href: `/jobs/${job.id}` }, { label: "Client view" }];
 
   if (!canSeeCosts(viewer)) {
     return (
-      <AppShell profile={profile} crumbs={crumbs} jobId={job.id}>
+      <>
         <p className="notice"><Lock size={14} aria-hidden="true" /> The client view is for producers, account and the Head of Production.</p>
-      </AppShell>
+      </>
     );
   }
 
@@ -60,7 +58,7 @@ export default async function ClientViewPage({ params }: { params: Promise<{ id:
   const rows = COST_CATEGORIES.filter((c) => options.some((o) => o.amounts[c] != null));
 
   return (
-    <AppShell profile={profile} crumbs={crumbs} jobId={job.id}>
+    <>
       <div className="stack-lg client-view">
         <div className="page-head">
           <div className="spread">
@@ -154,6 +152,6 @@ export default async function ClientViewPage({ params }: { params: Promise<{ id:
           </>
         )}
       </div>
-    </AppShell>
+    </>
   );
 }

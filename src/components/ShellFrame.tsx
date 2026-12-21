@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
+  BadgeCheck,
   Briefcase,
   CalendarDays,
   Clapperboard,
@@ -27,27 +28,52 @@ export type Crumb = { label: string; href?: string };
 
 type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean };
 
+const SECTION_LABELS: Record<string, string> = {
+  briefs: "Briefs",
+  treatments: "Treatments",
+  bids: "Bids",
+  timings: "Timings",
+  buyouts: "Buyouts",
+  client: "Client view",
+  files: "Files",
+};
+
+// Breadcrumbs from the address, so the frame can stay on screen while pages change.
+export function crumbsFor(pathname: string, jobs: MenuJob[]): { crumbs: Crumb[]; jobId?: string } {
+  const parts = pathname.split("/").filter(Boolean);
+  if (parts[0] === "buyouts") return { crumbs: [{ label: "Buyouts" }] };
+  if (parts[0] === "admin") return { crumbs: [{ label: "Admin" }] };
+  if (parts[0] !== "jobs") return { crumbs: [] };
+  if (parts.length === 1) return { crumbs: [{ label: "Jobs" }] };
+  if (parts[1] === "new") return { crumbs: [{ label: "Jobs", href: "/jobs" }, { label: "New job" }] };
+  const jobId = /^[0-9a-f-]{36}$/i.test(parts[1]) ? parts[1] : undefined;
+  if (!jobId) return { crumbs: [{ label: "Jobs", href: "/jobs" }] };
+  const job = jobs.find((j) => j.id === jobId);
+  const crumbs: Crumb[] = [{ label: "Jobs", href: "/jobs" }, { label: job?.title ?? "Job", href: `/jobs/${jobId}` }];
+  if (parts[2]) crumbs.push({ label: SECTION_LABELS[parts[2]] ?? parts[2], href: `/jobs/${jobId}/${parts[2]}` });
+  if (parts[3]) crumbs.push({ label: parts[2] === "bids" ? "Bid" : parts[3] });
+  return { crumbs, jobId };
+}
+
 export function ShellFrame({
   person,
   isAdmin,
-  crumbs,
-  jobId,
   jobs,
   children,
 }: {
   person: { name: string; email: string };
   isAdmin: boolean;
-  crumbs: Crumb[];
-  jobId?: string;
   jobs: MenuJob[];
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const { crumbs, jobId } = crumbsFor(pathname, jobs);
   const [navOpen, setNavOpen] = useState(false);
 
   const workspace: NavItem[] = [
     { href: "/jobs", label: "Jobs", icon: Briefcase, exact: true },
     { href: "/jobs/new", label: "New job", icon: Plus, exact: true },
+    { href: "/buyouts", label: "Buyouts", icon: BadgeCheck, exact: true },
   ];
 
   // A job's sections, in the order the work happens.
@@ -59,6 +85,7 @@ export function ShellFrame({
         { href: `/jobs/${jobId}/treatments`, label: "Treatments", icon: Clapperboard, exact: true },
         { href: `/jobs/${jobId}/bids`, label: "Bids", icon: ReceiptText, exact: true },
         { href: `/jobs/${jobId}/timings`, label: "Timings", icon: CalendarDays, exact: true },
+        { href: `/jobs/${jobId}/buyouts`, label: "Buyouts", icon: BadgeCheck, exact: true },
         { href: `/jobs/${jobId}/client`, label: "Client view", icon: Presentation, exact: true },
         { href: `/jobs/${jobId}#files`, label: "Files", icon: FileText },
         { href: `/jobs/${jobId}#details`, label: "Job details", icon: SlidersHorizontal },

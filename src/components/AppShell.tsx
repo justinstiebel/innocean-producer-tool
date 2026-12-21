@@ -1,22 +1,12 @@
-import type { ProfileRow } from "@/lib/database.types";
 import { personName } from "@/lib/domain";
-import { createClient } from "@/lib/supabase/server";
-import { ShellFrame, type Crumb } from "./ShellFrame";
+import { requireUser } from "@/lib/session";
+import { ShellFrame } from "./ShellFrame";
 
-// Page frame: side nav, top bar with search, content column.
-export async function AppShell({
-  profile,
-  crumbs,
-  jobId,
-  children,
-}: {
-  profile: ProfileRow;
-  crumbs: Crumb[];
-  jobId?: string;
-  children: React.ReactNode;
-}) {
-  // Jobs for the quick-actions menu; the database only returns ones this person may see.
-  const supabase = await createClient();
+// Page frame: side nav, top bar with search, content column. Used by layouts,
+// so it stays on screen while the pages inside it change.
+export async function AppShell({ children }: { children: React.ReactNode }) {
+  const { supabase, profile } = await requireUser();
+  // Jobs for the menu and breadcrumbs; the database only returns ones this person may see.
   const { data: jobs } = await supabase
     .from("jobs")
     .select("id, title, job_number, client")
@@ -24,13 +14,7 @@ export async function AppShell({
     .limit(200);
 
   return (
-    <ShellFrame
-      person={{ name: personName(profile), email: profile.email }}
-      isAdmin={profile.is_admin}
-      crumbs={crumbs}
-      jobId={jobId}
-      jobs={jobs ?? []}
-    >
+    <ShellFrame person={{ name: personName(profile), email: profile.email }} isAdmin={profile.is_admin} jobs={jobs ?? []}>
       {children}
     </ShellFrame>
   );

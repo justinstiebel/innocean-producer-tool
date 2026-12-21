@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Clapperboard, Columns3, FileText, PencilLine, Trash2 } from "lucide-react";
-import { AppShell } from "@/components/AppShell";
 import { Accordion, Section } from "@/components/Section";
 import { AddTreatmentForm, SummarizeForm, SummaryTextForm } from "@/components/TreatmentForms";
 import { requireUser } from "@/lib/session";
@@ -46,11 +45,7 @@ export default async function TreatmentsPage({ params }: { params: Promise<{ id:
   const ai = aiEnabled();
 
   return (
-    <AppShell
-      profile={profile}
-      crumbs={[{ label: "Jobs", href: "/jobs" }, { label: job.title, href: `/jobs/${job.id}` }, { label: "Treatments" }]}
-      jobId={job.id}
-    >
+    <>
       <div className="stack-lg">
         <div className="page-head">
           <h1>Treatments</h1>
@@ -218,6 +213,6 @@ export default async function TreatmentsPage({ params }: { params: Promise<{ id:
           </Section>
         )}
       </div>
-    </AppShell>
+    </>
   );
 }

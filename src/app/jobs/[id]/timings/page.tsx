@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
 import { CalendarDays, CalendarPlus, MapPin, PencilLine, Plus, Send, Trash2, Users } from "lucide-react";
-import { AppShell } from "@/components/AppShell";
 import { Accordion, Section } from "@/components/Section";
 import { TimingForm } from "@/components/TimingForm";
 import { requireUser } from "@/lib/session";
@@ -65,11 +64,7 @@ export default async function TimingsPage({ params }: { params: Promise<{ id: st
   };
 
   return (
-    <AppShell
-      profile={profile}
-      crumbs={[{ label: "Jobs", href: "/jobs" }, { label: job.title, href: `/jobs/${job.id}` }, { label: "Timings" }]}
-      jobId={job.id}
-    >
+    <>
       <div className="stack-lg">
         <div className="page-head">
           <div className="spread">
@@ -174,6 +169,6 @@ export default async function TimingsPage({ params }: { params: Promise<{ id: st
           </p>
         )}
       </div>
-    </AppShell>
+    </>
   );
 }
