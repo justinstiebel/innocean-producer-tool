@@ -740,6 +740,18 @@ ok("account person can open job files");
   await a.click(`#bookings tr:has-text("Fred Freelance ${run}") button:has-text("Save")`);
   await a.waitForSelector(`.rev-flags >> text=Fred Freelance ${run} on TUCSON launch film has worked 12 days`);
   await shot(a, "18-revenue");
+  {
+    const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, storageState: await a.context().storageState() });
+    const ph = await phone.newPage();
+    for (const [path, name] of [["/overview", "19-phone-overview"], ["/overview/revenue", "19b-phone-revenue"]]) {
+      await ph.goto(`${APP}${path}`);
+      await ph.waitForSelector("h1");
+      const over = await ph.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert.ok(over <= 0, `${path} is ${over}px wider than a phone screen`);
+      await shot(ph, name);
+    }
+    await phone.close();
+  }
   ok("head of production sees revenue, adds a freelancer, books them and sees the margin and overrun");
   await admin.from("profiles").update({ is_head: false }).eq("id", (await admin.from("profiles").select("id").eq("email", users.account).single()).data.id);
   ok("admin makes someone Head of Production; they see what needs them, what is coming, and the team");
@@ -792,6 +804,11 @@ ok("outsider can't see the bids");
   await m.waitForSelector(".sidenav >> text=This job");
   await m.waitForTimeout(400);
   await shot(m, "05b-phone-menu");
+  for (const [path, name] of [["/bids", "05c-phone-bids"], ["/timings", "05d-phone-timings"], ["/briefs", "05e-phone-briefs"]]) {
+    await m.goto(`${jobUrl}${path}`);
+    await m.waitForSelector("h1");
+    await shot(m, name);
+  }
   const calm = await browser.newContext({ reducedMotion: "reduce", storageState: await producer.context.storageState() });
   const r = await calm.newPage();
   await r.goto(`${jobUrl}/files`);

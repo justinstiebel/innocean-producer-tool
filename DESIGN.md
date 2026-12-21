@@ -18,10 +18,14 @@ All values live as CSS variables in `src/app/globals.css`. INNOCEAN's brand valu
 
 | Token | Value | Use |
 | --- | --- | --- |
-| Type scale | 12 / 13 / 15 / 17 / 22 / 28 px | meta / labels / body / section titles / page titles / display |
+| Type | Archivo 400/500/600 for meaning; JetBrains Mono for notation (labels, figures, dates, tags), uppercase, tracked +0.12em, never sentences | |
+| Type scale | 11 / 13 / 15 / 19 / 24 / 34 px | notation / meta / body / section titles / headline / page titles |
 | Weights | 400, 500, 600 | body, controls, headings |
 | Spacing | 4, 8, 12, 16, 24, 32, 48 px | 8 px rhythm, 4 for fine tuning |
-| Radius | 6 px controls, 10 px containers | |
+| Radius | none: square corners, hairlines, no shadows (CPL craft) | |
+| Controls | 40 px high (44 px on phones), one height for buttons, inputs and selects | |
+| Emphasis | reverse a panel to ink (next step, needs you now) | |
+| Accent | `--accent`, ink for now; INNOCEAN's colour goes here | |
 | Ink | `--text`, `--muted`, `--faint` | three levels of text only |
 | Surfaces | `--bg`, `--surface`, `--raised`, `--border` | page, side nav and inset areas, popovers, rules |
 | Status | `--good`, `--warn`, `--bad`, `--info` | dots and messages only |
