@@ -39,6 +39,13 @@ const SECTION_LABELS: Record<string, string> = {
 };
 
 // Breadcrumbs from the address, so the frame can stay on screen while pages change.
+// The last crumb on a detail page names the kind of thing, never its id.
+const DETAIL_LABELS: Record<string, (part: string) => string> = {
+  bids: () => "Bid",
+  files: () => "File",
+  treatments: (part) => (part === "compare" ? "Side by side" : "Treatment"),
+};
+
 export function crumbsFor(pathname: string, jobs: MenuJob[]): { crumbs: Crumb[]; jobId?: string } {
   const parts = pathname.split("/").filter(Boolean);
   if (parts[0] === "buyouts") return { crumbs: [{ label: "Buyouts" }] };
@@ -51,7 +58,7 @@ export function crumbsFor(pathname: string, jobs: MenuJob[]): { crumbs: Crumb[];
   const job = jobs.find((j) => j.id === jobId);
   const crumbs: Crumb[] = [{ label: "Jobs", href: "/jobs" }, { label: job?.title ?? "Job", href: `/jobs/${jobId}` }];
   if (parts[2]) crumbs.push({ label: SECTION_LABELS[parts[2]] ?? parts[2], href: `/jobs/${jobId}/${parts[2]}` });
-  if (parts[3]) crumbs.push({ label: parts[2] === "bids" ? "Bid" : parts[3] });
+  if (parts[3]) crumbs.push({ label: DETAIL_LABELS[parts[2]]?.(parts[3]) ?? "Details" });
   return { crumbs, jobId };
 }
 

@@ -1,6 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef, useState, useTransition } from "react";
+import { uploadJobFile } from "@/lib/upload-client";
+import { MAX_FILE_BYTES, formatBytes } from "@/lib/domain";
 import { useFormStatus } from "react-dom";
 import { Plus, Sparkles } from "lucide-react";
 import { addTreatment, saveSummaryText, summarizeTreatment } from "@/app/jobs/treatment-actions";
@@ -27,6 +29,8 @@ function Submit({ label, pendingLabel, icon }: { label: string; pendingLabel: st
   );
 }
 
+// Upload the treatment and say who sent it, in one go. A file already
+// uploaded under Files can be picked instead.
 export function AddTreatmentForm({
   jobId,
   files,
@@ -36,28 +40,37 @@ export function AddTreatmentForm({
   files: { id: string; name: string }[];
   bids: { id: string; vendor: string }[];
 }) {
-  const [state, action] = useActionState<FormState, FormData>(addTreatment, {});
+  const [state, action, pending] = useActionState<FormState, FormData>(addTreatment, {});
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
+  const fileInput = useRef<HTMLInputElement>(null);
   const v = (k: string) => (state.error ? state.values?.[k] ?? "" : "");
-  if (!files.length) {
-    return (
-      <p className="faint small" style={{ margin: 0 }}>
-        Upload the treatment PDF on the job page first (type Treatment), then add it here.
-      </p>
-    );
+
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setUploadError(null);
+    const fd = new FormData(e.currentTarget);
+    const file = fileInput.current?.files?.[0];
+    if (file) {
+      if (file.size > MAX_FILE_BYTES) return setUploadError(`${file.name} is over ${formatBytes(MAX_FILE_BYTES)}.`);
+      setUploading(true);
+      const result = await uploadJobFile(jobId, "treatment", file);
+      setUploading(false);
+      if ("error" in result) return setUploadError(result.error);
+      fd.set("file_id", result.id);
+      if (fileInput.current) fileInput.current.value = "";
+    } else if (!fd.get("file_id")) {
+      return setUploadError("Choose the treatment file.");
+    }
+    startTransition(() => action(fd));
   }
+
   return (
-    <form action={action} className="stack-sm">
+    <form onSubmit={submit} className="stack-sm">
       <input type="hidden" name="job_id" value={jobId} />
       <div className="row" style={{ alignItems: "flex-end" }}>
         <label style={{ flex: "2 1 220px" }}>
-          Treatment file
-          <select name="file_id" required defaultValue={v("file_id")}>
-            {files.map((f) => (
-              <option key={f.id} value={f.id}>{f.name}</option>
-            ))}
-          </select>
-        </label>
-        <label style={{ flex: "2 1 180px" }}>
           Production company
           <input name="vendor" required maxLength={120} list="treatment-vendors" defaultValue={v("vendor")} />
           <datalist id="treatment-vendors">
@@ -73,8 +86,24 @@ export function AddTreatmentForm({
             </select>
           </label>
         )}
-        <Submit label="Add treatment" pendingLabel="Adding…" icon="plus" />
       </div>
+      <div className="row" style={{ alignItems: "flex-end" }}>
+        <label style={{ flex: "2 1 240px" }}>
+          Treatment file (PDF)
+          <input ref={fileInput} type="file" accept=".pdf,.ppt,.pptx,.key,.doc,.docx" />
+        </label>
+        {files.length > 0 && (
+          <label style={{ flex: "2 1 200px" }}>
+            Or one already uploaded
+            <select name="file_id" defaultValue={v("file_id")}>
+              <option value="">Choose…</option>
+              {files.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            </select>
+          </label>
+        )}
+        <PrimaryButton label="Add treatment" win="Rolling" pendingLabel={uploading ? "Uploading…" : "Adding…"} pending={uploading || pending} />
+      </div>
+      {uploadError && <p className="notice error" role="alert">{uploadError}</p>}
       <Messages state={state} />
     </form>
   );
