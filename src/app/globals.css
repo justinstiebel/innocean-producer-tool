@@ -470,3 +470,23 @@ table.brief-fit td.fit.not_mentioned { color: var(--faint); }
   body { background: #fff; color: #000; }
   .option, .table-wrap { break-inside: avoid; }
 }
+
+/* Timings ------------------------------------------------------------------- */
+label.check { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }
+label.check input { width: 18px; height: 18px; margin: 0; }
+.timing-list { list-style: none; margin: 0; padding: 0; }
+.timing { padding: 14px 20px; border-top: 1px solid var(--border); display: grid; gap: 10px; }
+.timing:first-child { border-top: 0; }
+.timing.past { opacity: 0.55; }
+.timing-main { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 12px; align-items: start; }
+.timing-main > .tag { justify-self: start; }
+.timing-text { display: grid; gap: 2px; min-width: 0; }
+.timing-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.timing-actions .button { height: 32px; font-size: 13px; padding: 0 10px; }
+.quiet-link { border-color: transparent !important; background: transparent !important; }
+.tag.kind-shoot { color: var(--warn); }
+.tag.kind-deadline, .tag.kind-delivery { color: var(--bad); }
+@media (max-width: 640px) {
+  .timing-main { grid-template-columns: minmax(0, 1fr); }
+  .timing-actions { justify-content: flex-start; }
+}

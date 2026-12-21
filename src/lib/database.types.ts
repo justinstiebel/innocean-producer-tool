@@ -134,6 +134,25 @@ export type BidLineRow = {
   note: string | null;
 };
 
+export type TimingKind = "meeting" | "deadline" | "shoot" | "delivery" | "review" | "other";
+
+export type TimingRow = {
+  id: string;
+  job_id: string;
+  kind: TimingKind;
+  title: string;
+  starts_at: string;
+  ends_at: string | null;
+  all_day: boolean;
+  location: string | null;
+  notes: string | null;
+  attendees: string[];
+  sequence: number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type SummarySource = "ai" | "manual";
 
 export type TreatmentRow = {
@@ -188,6 +207,30 @@ export type Database = {
         { amount_net?: number; note?: string | null }
       >;
       agency_costs: Table<AgencyCostRow, { job_id: string; label: string; amount_net: number }, never>;
+      timings: Table<
+        TimingRow,
+        {
+          job_id: string;
+          kind: TimingKind;
+          title: string;
+          starts_at: string;
+          ends_at?: string | null;
+          all_day?: boolean;
+          location?: string | null;
+          notes?: string | null;
+          attendees?: string[];
+        },
+        {
+          kind?: TimingKind;
+          title?: string;
+          starts_at?: string;
+          ends_at?: string | null;
+          all_day?: boolean;
+          location?: string | null;
+          notes?: string | null;
+          attendees?: string[];
+        }
+      >;
       treatments: Table<
         TreatmentRow,
         { job_id: string; file_id: string; vendor: string; bid_id?: string | null },
@@ -213,6 +256,7 @@ export type Database = {
       bid_status: BidStatus;
       cost_category: CostCategory;
       summary_source: SummarySource;
+      timing_kind: TimingKind;
     };
     CompositeTypes: { [_ in never]: never };
   };

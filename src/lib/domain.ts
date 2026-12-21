@@ -406,6 +406,14 @@ export function describeAudit(entry: Pick<AuditRow, "action" | "entity" | "detai
     return "updated a bid";
   }
 
+  if (entry.entity === "timings") {
+    const title = str(d.title) || str((d.title as { to?: string } | undefined)?.to);
+    if (entry.action === "insert") return `added "${str(d.title)}" to the timings`;
+    if (entry.action === "delete") return `removed "${str(d.title)}" from the timings`;
+    if (d.starts_at || d.ends_at) return title ? `moved "${title}"` : "moved a date";
+    return title ? `updated "${title}"` : "updated a date";
+  }
+
   if (entry.entity === "treatments") {
     if (entry.action === "insert") return `added a treatment from ${str(d.vendor)}`;
     if (entry.action === "delete") return `removed the treatment from ${str(d.vendor)}`;
