@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { AlertTriangle, BadgeCheck, Clock, History } from "lucide-react";
-import { AppShell } from "@/components/AppShell";
 import { Section } from "@/components/Section";
 import { BuyoutSummary } from "@/components/BuyoutList";
 import { requireUser } from "@/lib/session";
@@ -21,7 +20,7 @@ const GROUPS: Group[] = [
 export default async function BuyoutsPage({ searchParams }: { searchParams: Promise<{ kind?: string }> }) {
   const { kind } = await searchParams;
   const filter = BUYOUT_KINDS.includes(kind as BuyoutKind) ? (kind as BuyoutKind) : null;
-  const { supabase, profile } = await requireUser();
+  const { supabase } = await requireUser();
 
   // The database only returns buyouts on jobs where this person sees costs.
   let query = supabase.from("buyouts").select("*");
@@ -37,7 +36,7 @@ export default async function BuyoutsPage({ searchParams }: { searchParams: Prom
   const jobs = new Map(((jData ?? []) as Pick<JobRow, "id" | "title" | "job_number">[]).map((j) => [j.id, j]));
 
   return (
-    <AppShell profile={profile} crumbs={[{ label: "Buyouts" }]}>
+    <>
       <div className="stack-lg">
         <div className="page-head">
           <h1>Buyouts</h1>
@@ -82,6 +81,6 @@ export default async function BuyoutsPage({ searchParams }: { searchParams: Prom
           })
         )}
       </div>
-    </AppShell>
+    </>
   );
 }

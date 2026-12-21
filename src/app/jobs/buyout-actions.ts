@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { TOO_FAST, dbError, signedInWriter, typed, uuid, type FormState } from "@/lib/action-helpers";
 import { BUYOUT_KINDS, addMonths, isMedium } from "@/lib/buyouts";
+import { parseAmount } from "@/lib/domain";
 import type { BuyoutKind } from "@/lib/database.types";
 
 function str(form: FormData, key: string): string {
@@ -41,10 +42,10 @@ function readEnd(form: FormData, startsOn: string): { ends_on: string | null } |
 }
 
 function readFee(raw: string): number | null | { error: string } {
-  if (!raw) return null;
-  const n = Number(raw.replace(/[\s,]/g, ""));
-  if (!Number.isFinite(n) || n < 0 || n >= 1e10) return { error: "The fee should be a number, e.g. 12000." };
-  return Math.round(n * 100) / 100;
+  const n = parseAmount(raw);
+  if (n === null) return null;
+  if (!Number.isFinite(n) || n < 0 || n >= 1e10) return { error: "The fee should be a number, e.g. 12.000." };
+  return n;
 }
 
 export async function saveBuyout(_prev: FormState, form: FormData): Promise<FormState> {

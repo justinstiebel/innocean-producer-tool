@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { FileText, History, MessageSquareQuote, Palette, ClipboardList } from "lucide-react";
-import { AppShell } from "@/components/AppShell";
 import { BriefForm } from "@/components/BriefForm";
 import { Accordion, Section } from "@/components/Section";
 import { requireUser } from "@/lib/session";
@@ -39,11 +38,7 @@ export default async function BriefsPage({ params }: { params: Promise<{ id: str
   const fileName = new Map(files.map((f) => [f.id, f.name]));
 
   return (
-    <AppShell
-      profile={profile}
-      crumbs={[{ label: "Jobs", href: "/jobs" }, { label: job.title, href: `/jobs/${job.id}` }, { label: "Briefs" }]}
-      jobId={job.id}
-    >
+    <>
       <div className="stack-lg">
         <div className="page-head">
           <h1>Briefs</h1>
@@ -125,6 +120,6 @@ export default async function BriefsPage({ params }: { params: Promise<{ id: str
           );
         })}
       </div>
-    </AppShell>
+    </>
   );
 }

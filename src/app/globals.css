@@ -508,3 +508,10 @@ fieldset.checks legend { font-size: 13px; font-weight: 500; margin-bottom: 6px; 
   .buyout-main { grid-template-columns: minmax(0, 1fr); }
   .buyout-when { justify-items: start; text-align: left; }
 }
+/* Loading outline */
+.skeleton .sk { background: var(--surface); border-radius: var(--r-sm); animation: sk-pulse 1.4s ease-in-out infinite; }
+.skeleton .sk-title { height: 28px; width: 260px; }
+.skeleton .sk-line { height: 14px; }
+.skeleton .sk-block { height: 220px; border: 1px solid var(--border); border-radius: var(--r-md); }
+@keyframes sk-pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .skeleton .sk { animation: none; } }
