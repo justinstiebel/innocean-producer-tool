@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
-import { Briefcase, CornerDownLeft, FolderOpen, LogOut, Plus, Search } from "lucide-react";
+import { BadgeCheck, Briefcase, CornerDownLeft, FolderOpen, LogOut, Plus, Search } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { matchesQuery } from "@/lib/domain";
 
@@ -67,6 +67,7 @@ export function CommandMenu({ jobs }: { jobs: MenuJob[] }) {
     const actions: Item[] = [
       { id: "new", group: "Quick actions", label: "New job", icon: Plus, run: go("/jobs/new"), keywords: "new create job add" },
       { id: "jobs", group: "Quick actions", label: "All jobs", icon: Briefcase, run: go("/jobs"), keywords: "jobs list all home" },
+      { id: "buyouts", group: "Quick actions", label: "Buyouts across jobs", icon: BadgeCheck, run: go("/buyouts"), keywords: "buyouts rights usage actors music expiry" },
       {
         id: "signout",
         group: "Quick actions",

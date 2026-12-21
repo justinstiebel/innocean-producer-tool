@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
+  BadgeCheck,
   Briefcase,
   CalendarDays,
   Clapperboard,
@@ -48,6 +49,7 @@ export function ShellFrame({
   const workspace: NavItem[] = [
     { href: "/jobs", label: "Jobs", icon: Briefcase, exact: true },
     { href: "/jobs/new", label: "New job", icon: Plus, exact: true },
+    { href: "/buyouts", label: "Buyouts", icon: BadgeCheck, exact: true },
   ];
 
   // A job's sections, in the order the work happens.
@@ -59,6 +61,7 @@ export function ShellFrame({
         { href: `/jobs/${jobId}/treatments`, label: "Treatments", icon: Clapperboard, exact: true },
         { href: `/jobs/${jobId}/bids`, label: "Bids", icon: ReceiptText, exact: true },
         { href: `/jobs/${jobId}/timings`, label: "Timings", icon: CalendarDays, exact: true },
+        { href: `/jobs/${jobId}/buyouts`, label: "Buyouts", icon: BadgeCheck, exact: true },
         { href: `/jobs/${jobId}/client`, label: "Client view", icon: Presentation, exact: true },
         { href: `/jobs/${jobId}#files`, label: "Files", icon: FileText },
         { href: `/jobs/${jobId}#details`, label: "Job details", icon: SlidersHorizontal },

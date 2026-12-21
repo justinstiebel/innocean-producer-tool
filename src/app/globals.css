@@ -490,3 +490,21 @@ label.check input { width: 18px; height: 18px; margin: 0; }
   .timing-main { grid-template-columns: minmax(0, 1fr); }
   .timing-actions { justify-content: flex-start; }
 }
+
+/* Buyouts */
+.buyout-main { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; gap: 12px; align-items: start; }
+.buyout-main > .tag { justify-self: start; }
+.buyout-when { display: grid; gap: 2px; justify-items: end; text-align: right; }
+.buyout-status { font-size: 13px; font-weight: 500; color: var(--muted); }
+.buyout-status.due, .buyout-status.expired { color: var(--bad); }
+.buyout-status.soon { color: var(--warn); }
+.buyout-status.active { color: var(--good); }
+fieldset.checks { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+fieldset.checks legend { font-size: 13px; font-weight: 500; margin-bottom: 6px; padding: 0; }
+.filter-row { gap: 6px; flex-wrap: wrap; }
+.filter-row .tag { text-decoration: none; }
+.filter-row .tag.on { color: var(--text); border-color: var(--border-strong); background: var(--raised); }
+@media (max-width: 720px) {
+  .buyout-main { grid-template-columns: minmax(0, 1fr); }
+  .buyout-when { justify-items: start; text-align: left; }
+}
