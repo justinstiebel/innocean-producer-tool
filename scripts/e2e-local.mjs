@@ -369,6 +369,31 @@ ok("details and activity are folded; status change, upload and teammate are logg
   await p.reload();
   await shot(p, "14-timings");
   ok("moving a date updates the same invite");
+
+  // Buyouts: added on the job, listed across jobs by urgency.
+  await p.goto(`${jobUrl}/buyouts`);
+  await p.fill('#add input[name="name"]', "Lead actress");
+  await p.fill('#add input[name="holder"]', "Agentur X");
+  await p.check('#add input[name="media"][value="tv"]');
+  await p.check('#add input[name="media"][value="online"]');
+  await p.fill('#add input[name="territories"]', "Germany, Austria");
+  const start = new Date(Date.now() - 340 * 86_400_000).toISOString().slice(0, 10);
+  await p.fill('#add input[name="starts_on"]', start);
+  await p.fill('#add input[name="months"]', "12");
+  await p.fill('#add input[name="fee"]', "12.000");
+  await p.click('#add button[aria-label="Add buyout"]');
+  await p.waitForSelector("text=Added to the buyouts.");
+  await p.reload();
+  await p.waitForSelector(".timing >> text=Lead actress");
+  await p.waitForSelector(".buyout-status.due");
+  await p.waitForSelector("text=TV, Online video");
+  await p.waitForSelector(".buyout-when >> text=€12,000");
+  await p.waitForSelector(".next-step >> text=Lead actress");
+  await p.goto(`${APP}/buyouts`);
+  await p.waitForSelector("section#due >> text=Lead actress");
+  await p.waitForSelector(`section#due >> text=${jobNumber}`);
+  await shot(p, "15-buyouts");
+  ok("a buyout is added and shows as running out across jobs");
   await p.goto(jobUrl);
 }
 
@@ -417,6 +442,11 @@ ok("account person sees the job read-only, no upload, no team changes");
   const sneaky = await account.context.request.get(`${APP}${await a.getAttribute('a:has-text("My calendar")', "href")}&invite=1`);
   assert.doesNotMatch(await sneaky.text(), /ATTENDEE|METHOD:REQUEST/);
   ok("account sees timings and adds them to a calendar, but can't send invites");
+  await a.goto(`${APP}/buyouts`);
+  await a.waitForSelector("text=Lead actress");
+  await a.goto(`${jobUrl}/buyouts`);
+  assert.equal(await a.locator("#add").count(), 0);
+  ok("account sees buyouts across jobs but can't add them");
 }
 
 const dlA = await account.context.request.get(`${APP}${href}`);

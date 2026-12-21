@@ -1,6 +1,5 @@
 import { notFound } from "next/navigation";
 import { BadgeCheck, PencilLine, Plus, Trash2 } from "lucide-react";
-import { AppShell } from "@/components/AppShell";
 import { Accordion, Section } from "@/components/Section";
 import { BuyoutForm } from "@/components/BuyoutForm";
 import { BuyoutSummary } from "@/components/BuyoutList";
@@ -28,16 +27,15 @@ export default async function JobBuyoutsPage({ params }: { params: Promise<{ id:
   const myRole = (mData as { role: JobRole } | null)?.role ?? null;
   const editable = canEditJob({ role: myRole, isAdmin: profile.is_admin });
 
-  const crumbs = [{ label: "Jobs", href: "/jobs" }, { label: job.title, href: `/jobs/${job.id}` }, { label: "Buyouts" }];
 
   if (!seeCosts) {
     return (
-      <AppShell profile={profile} crumbs={crumbs} jobId={job.id}>
+      <>
         <div className="stack-lg">
           <div className="page-head"><h1>Buyouts</h1></div>
           <p className="muted">Buyouts include fees, so only producers and account people on this job can see them.</p>
         </div>
-      </AppShell>
+      </>
     );
   }
 
@@ -53,7 +51,7 @@ export default async function JobBuyoutsPage({ params }: { params: Promise<{ id:
   const urgent = buyouts.filter((b) => ["due", "soon"].includes(buyoutStatus(b, today)));
 
   return (
-    <AppShell profile={profile} crumbs={crumbs} jobId={job.id}>
+    <>
       <div className="stack-lg">
         <div className="page-head">
           <h1>Buyouts</h1>
@@ -131,6 +129,6 @@ export default async function JobBuyoutsPage({ params }: { params: Promise<{ id:
           </Section>
         )}
       </div>
-    </AppShell>
+    </>
   );
 }
