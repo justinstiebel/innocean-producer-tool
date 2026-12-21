@@ -1,16 +1,45 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
-import { useFormStatus } from "react-dom";
+import { useActionState, useMemo, useRef, useState, useTransition } from "react";
 import { Plus } from "lucide-react";
-import { addAgencyCost, createBid, updateBid } from "@/app/jobs/work-actions";
+import { createBid, updateBid } from "@/app/jobs/work-actions";
 import type { FormState } from "@/lib/action-helpers";
 import { BID_STATUSES, BID_STATUS_LABELS, COST_CATEGORIES, COST_CATEGORY_LABELS, ON_TOP } from "@/lib/costs";
-import { formatMoney, parseAmount } from "@/lib/domain";
+import { MAX_FILE_BYTES, formatBytes, formatMoney, parseAmount } from "@/lib/domain";
+import { uploadJobFile } from "@/lib/upload-client";
 import type { BidRow, CostCategory } from "@/lib/database.types";
 import { PrimaryButton } from "./PrimaryButton";
 
 type FileOption = { id: string; name: string };
+
+const BID_FILE_TYPES = ".pdf,.xlsx,.xls,.csv,.doc,.docx";
+
+// Uploads the chosen bid file first, then sends the form with its id.
+function useBidUpload(jobId: string, action: (fd: FormData) => void) {
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setUploadError(null);
+    const fd = new FormData(e.currentTarget);
+    fd.delete("bid_file");
+    const file = fileInput.current?.files?.[0];
+    if (file) {
+      if (file.size > MAX_FILE_BYTES) return setUploadError(`${file.name} is over ${formatBytes(MAX_FILE_BYTES)}.`);
+      setUploading(true);
+      const result = await uploadJobFile(jobId, "bid", file);
+      setUploading(false);
+      if ("error" in result) return setUploadError(result.error);
+      fd.set("file_id", result.id);
+      if (fileInput.current) fileInput.current.value = "";
+    }
+    startTransition(() => action(fd));
+  }
+  return { submit, uploading, uploadError, fileInput };
+}
 
 function Messages({ state }: { state: FormState }) {
   return (
@@ -21,21 +50,12 @@ function Messages({ state }: { state: FormState }) {
   );
 }
 
-function SmallSubmit({ label, pendingLabel }: { label: string; pendingLabel: string }) {
-  const { pending } = useFormStatus();
-  return (
-    <button type="submit" disabled={pending}>
-      <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
-      {pending ? pendingLabel : label}
-    </button>
-  );
-}
-
 export function NewBidForm({ jobId, currency }: { jobId: string; currency: string }) {
-  const [state, action] = useActionState<FormState, FormData>(createBid, {});
+  const [state, action, pending] = useActionState<FormState, FormData>(createBid, {});
+  const { submit, uploading, uploadError, fileInput } = useBidUpload(jobId, action);
   const v = (k: string, d = "") => state.values?.[k] ?? d;
   return (
-    <form action={action} className="stack-sm">
+    <form onSubmit={submit} className="stack-sm">
       <input type="hidden" name="job_id" value={jobId} />
       <input type="hidden" name="currency" value={currency} />
       <div className="row" style={{ alignItems: "flex-end" }}>
@@ -47,12 +67,26 @@ export function NewBidForm({ jobId, currency }: { jobId: string; currency: strin
           Director
           <input name="director" maxLength={120} defaultValue={v("director")} />
         </label>
+        <label style={{ flex: "2 1 180px" }}>
+          Executive producer
+          <input name="executive_producer" maxLength={120} defaultValue={v("executive_producer")} />
+        </label>
+      </div>
+      <div className="row" style={{ alignItems: "flex-end" }}>
         <label style={{ flex: "1 1 150px" }}>
           Received
           <input name="received_on" type="date" defaultValue={v("received_on")} />
         </label>
-        <SmallSubmit label="Add bid" pendingLabel="Adding…" />
+        <label style={{ flex: "2 1 240px" }}>
+          Bid file (optional)
+          <input ref={fileInput} name="bid_file" type="file" accept={BID_FILE_TYPES} />
+        </label>
+        <button type="submit" disabled={uploading || pending}>
+          <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
+          {uploading ? "Uploading…" : pending ? "Adding…" : "Add bid"}
+        </button>
       </div>
+      {uploadError && <p className="notice error" role="alert">{uploadError}</p>}
       <Messages state={state} />
     </form>
   );
@@ -71,7 +105,8 @@ export function BidEditForm({
   files: FileOption[];
   readOnly: boolean;
 }) {
-  const [state, action] = useActionState<FormState, FormData>(updateBid, {});
+  const [state, action, pending] = useActionState<FormState, FormData>(updateBid, {});
+  const { submit, uploading, uploadError, fileInput } = useBidUpload(bid.job_id, action);
   const v = (k: string, d = "") => state.values?.[k] ?? d;
   const initial = useMemo(() => {
     const out: Record<string, string> = {};
@@ -87,7 +122,7 @@ export function BidEditForm({
   const total = COST_CATEGORIES.reduce((a, c) => a + value(c), 0);
 
   return (
-    <form action={action} className="stack">
+    <form onSubmit={submit} className="stack">
       <input type="hidden" name="job_id" value={bid.job_id} />
       <input type="hidden" name="bid_id" value={bid.id} />
       <fieldset disabled={readOnly} className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
@@ -99,6 +134,10 @@ export function BidEditForm({
           <label style={{ flex: "2 1 180px" }}>
             Director
             <input name="director" maxLength={120} defaultValue={v("director", bid.director ?? "")} />
+          </label>
+          <label style={{ flex: "2 1 180px" }}>
+            Executive producer
+            <input name="executive_producer" maxLength={120} defaultValue={v("executive_producer", bid.executive_producer ?? "")} />
           </label>
         </div>
         <div className="row" style={{ alignItems: "flex-end" }}>
@@ -118,9 +157,17 @@ export function BidEditForm({
             Currency
             <input name="currency" maxLength={3} defaultValue={v("currency", bid.currency)} />
           </label>
+        </div>
+        <div className="row" style={{ alignItems: "flex-end" }}>
+          {!readOnly && (
+            <label style={{ flex: "2 1 240px" }}>
+              {files.length ? "Upload a new bid file" : "Bid file"}
+              <input ref={fileInput} name="bid_file" type="file" accept={BID_FILE_TYPES} />
+            </label>
+          )}
           {files.length > 0 && (
             <label style={{ flex: "2 1 220px" }}>
-              Bid file
+              {readOnly ? "Bid file" : "Or pick an uploaded one"}
               <select name="file_id" defaultValue={v("file_id", bid.file_id ?? "")}>
                 <option value="">None</option>
                 {files.map((f) => (
@@ -181,32 +228,11 @@ export function BidEditForm({
 
         {!readOnly && (
           <div className="row">
-            <PrimaryButton label="Save bid" win="Numbers in" pendingLabel="Saving…" />
+            <PrimaryButton label="Save bid" win="Numbers in" pendingLabel={uploading ? "Uploading…" : "Saving…"} pending={uploading || pending} />
           </div>
         )}
       </fieldset>
-      <Messages state={state} />
-    </form>
-  );
-}
-
-export function AgencyCostForm({ jobId }: { jobId: string }) {
-  const [state, action] = useActionState<FormState, FormData>(addAgencyCost, {});
-  const v = (k: string) => (state.error ? state.values?.[k] ?? "" : "");
-  return (
-    <form action={action} className="stack-sm">
-      <input type="hidden" name="job_id" value={jobId} />
-      <div className="row" style={{ alignItems: "flex-end" }}>
-        <label style={{ flex: "3 1 240px" }}>
-          Agency cost
-          <input name="label" required maxLength={200} placeholder="e.g. Agency producer travel to the shoot" defaultValue={v("label")} />
-        </label>
-        <label style={{ flex: "1 1 130px" }}>
-          Amount, net
-          <input name="amount" required inputMode="decimal" placeholder="0" defaultValue={v("amount")} />
-        </label>
-        <SmallSubmit label="Add" pendingLabel="Adding…" />
-      </div>
+      {uploadError && <p className="notice error" role="alert">{uploadError}</p>}
       <Messages state={state} />
     </form>
   );

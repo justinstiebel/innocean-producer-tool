@@ -274,10 +274,12 @@ ok("details and activity are folded; status change, upload and teammate are logg
 
 // Phase 2: bids, comparison, flags, agency costs, bottom line.
 {
-  const addBid = async (vendor, director) => {
+  const addBid = async (vendor, director, ep, file) => {
     await p.goto(`${jobUrl}/bids`);
     await p.fill('input[name="vendor"]', vendor);
     await p.fill('input[name="director"]', director);
+    if (ep) await p.fill('input[name="executive_producer"]', ep);
+    if (file) await p.setInputFiles('input[name="bid_file"]', file);
     await p.click('button:has-text("Add bid")');
     await p.waitForURL(/\/bids\/[0-9a-f-]{36}$/);
     return p.url();
@@ -287,7 +289,9 @@ ok("details and activity are folded; status change, upload and teammate are logg
     await p.click('button[aria-label="Save bid"]');
     await p.waitForSelector("text=Bid saved.");
   };
-  const north = await addBid("North Films", "Ida Nord");
+  const north = await addBid("North Films", "Ida Nord", "Mia Ek", { name: "North bid.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% bid\n") });
+  assert.equal(await p.inputValue('input[name="executive_producer"]'), "Mia Ek");
+  assert.equal(await p.locator('select[name="file_id"] option:checked').textContent(), "North bid.pdf");
   await fillLines({ crew: "60.000", equipment: "25000", post_production: "30000", production_fee: "14000", contingency: "5000" });
   await p.reload();
   assert.equal(await p.inputValue('input[name="line_crew"]'), "60000");
@@ -298,19 +302,34 @@ ok("details and activity are folded; status change, upload and teammate are logg
   await shot(p, "10-bid-detail");
 
   await p.goto(`${jobUrl}/bids`);
+  await p.waitForSelector(".bid-row >> text=EP Mia Ek");
   await p.waitForSelector("table.compare");
   await p.waitForSelector("text=Crew: 50 % above the other bids");
   await p.waitForSelector("text=Post-production: nothing listed");
   await p.waitForSelector("text=Production fee is 26 % of direct costs.");
-  await p.fill('input[name="label"]', "Agency producer travel");
-  await p.fill('input[name="amount"]', "4000");
-  await p.click('#bottom-line button:has-text("Add")');
-  await p.waitForSelector("text=Agency producer travel");
+  await p.click('#add-agency-cost button.chip:has-text("Travel to the shoot")');
+  assert.equal(await p.inputValue('#add-agency-cost input[name="label"]'), "Travel to the shoot");
+  await p.fill('#add-agency-cost input[name="label"]', "Agency producer travel");
+  await p.fill('#add-agency-cost input[name="amount"]', "3000");
+  await p.click('#add-agency-cost button:has-text("Add")');
+  await p.waitForSelector('.agency-cost input[value="Agency producer travel"]');
+  // Edit in place: the total follows as you type, and saves when you leave the field.
+  const costAmount = p.locator('.agency-cost input[name="amount"]').first();
+  await costAmount.fill("4.000");
+  await p.waitForSelector("#bottom-line >> text=€138,000");
+  await costAmount.blur();
+  await p.waitForSelector("#bottom-line >> text=Saved");
+  await p.reload();
+  assert.equal(await p.locator('.agency-cost input[name="amount"]').first().inputValue(), "4000");
   await p.waitForSelector("#bottom-line >> text=North Films (lowest bid so far)");
   // 134,000 + 4,000 = 138,000 against 250,000
   await p.waitForSelector("#bottom-line >> text=€138,000");
   await p.waitForSelector("#bottom-line >> text=€112,000 under");
-  ok("comparison flags lines to question; agency costs feed the bottom line");
+  // What-if: count the other bid instead.
+  await p.click('#bottom-line .segmented label:has-text("Polar Pictures")');
+  await p.waitForSelector("#bottom-line >> text=A what-if");
+  await p.waitForSelector("#bottom-line >> text=€150,000");
+  ok("comparison flags lines to question; agency costs feed the bottom line, edited in place");
 
   await p.goto(north);
   await p.selectOption('select[name="status"]', "awarded");

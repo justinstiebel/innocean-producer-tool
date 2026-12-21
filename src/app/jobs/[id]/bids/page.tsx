@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Calculator, ChevronRight, Columns3, Lock, ReceiptText } from "lucide-react";
-import { AgencyCostForm, NewBidForm } from "@/components/BidForms";
+import { Calculator, ChevronRight, Columns3, FileText, Lock, ReceiptText } from "lucide-react";
+import { NewBidForm } from "@/components/BidForms";
+import { BottomLine } from "@/components/BottomLine";
 import { Section } from "@/components/Section";
 import { requireUser } from "@/lib/session";
 import { canEditJob, canSeeCosts, formatMoney } from "@/lib/domain";
-import { BID_STATUS_LABELS, COST_CATEGORY_LABELS, bottomLine, compareBids, type BidInput } from "@/lib/costs";
+import { BID_STATUS_LABELS, COST_CATEGORY_LABELS, compareBids, type BidInput } from "@/lib/costs";
 import type { AgencyCostRow, BidLineRow, BidRow, CostCategory, JobRow } from "@/lib/database.types";
-import { deleteAgencyCost } from "../../work-actions";
 
 export const instant = false;
 
@@ -60,7 +60,6 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
   const withCosts = comparison.bids.filter((s) => s.total > 0);
   // Bids in another currency than the job can't be compared fairly; say so instead of mixing.
   const otherCurrency = bids.filter((b) => b.currency !== job.currency);
-  const line = bottomLine(withCosts, agencyCosts.map((c) => Number(c.amount_net)), job.budget_target_net);
 
   return (
     <>
@@ -92,7 +91,19 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
                       <span>
                         <Link href={`/jobs/${job.id}/bids/${b.id}`}>{b.vendor}</Link>
                         <span className="sub">
-                          {[b.director, b.received_on && `received ${b.received_on}`].filter(Boolean).join(" · ") || "No details yet"}
+                          {[b.director && `Director ${b.director}`, b.executive_producer && `EP ${b.executive_producer}`, b.received_on && `received ${b.received_on}`]
+                            .filter(Boolean)
+                            .join(" · ") || "No details yet"}
+                          {b.file_id ? (
+                            <>
+                              {" · "}
+                              <Link href={`/jobs/${job.id}/files/${b.file_id}`} className="faint">
+                                <FileText size={11} aria-hidden="true" /> bid file
+                              </Link>
+                            </>
+                          ) : (
+                            <span className="faint"> · no file yet</span>
+                          )}
                         </span>
                       </span>
                       <span className="tag">{BID_STATUS_LABELS[b.status]}</span>
@@ -219,54 +230,17 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
           id="bottom-line"
           icon={Calculator}
           title="Bottom line"
-          description="Production cost plus the agency's own costs, against the budget target."
+          description="Production cost plus the agency's own costs, against the budget target. Edit a cost and the total follows."
         >
-          <div className="section-body stack">
-            {line ? (
-              <div className="bottom-line">
-                <div><span>Production · {line.productionLabel}</span><span className="money">{money(line.production)}</span></div>
-                <div><span>Agency own costs</span><span className="money">{money(line.agency)}</span></div>
-                <div className="grand"><span>Total</span><span className="money">{money(line.total)}</span></div>
-                {line.difference != null && (
-                  <div>
-                    <span>Against budget target {money(line.budgetTarget)}</span>
-                    <span className={`money ${line.difference >= 0 ? "under" : "over"}`}>
-                      {line.difference >= 0 ? `${money(line.difference)} under` : `${money(-line.difference)} over`}
-                    </span>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <p className="muted">Shows up once there is a bid with costs or an agency cost.</p>
-            )}
-
-            <div className="stack-sm">
-              <h3 className="small" style={{ margin: 0 }}>Agency own costs</h3>
-              {agencyCosts.length ? (
-                <ul className="bid-list">
-                  {agencyCosts.map((c) => (
-                    <li key={c.id} className="bid-row">
-                      <span>{c.label}</span>
-                      <span className="money">{money(Number(c.amount_net))}</span>
-                      {editable ? (
-                        <form action={deleteAgencyCost}>
-                          <input type="hidden" name="job_id" value={job.id} />
-                          <input type="hidden" name="id" value={c.id} />
-                          <button type="submit" className="quiet danger" aria-label={`Remove ${c.label}`}>Remove</button>
-                        </form>
-                      ) : <span />}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="faint small">None yet. Add things like edit suite hours, travel or agency production staff.</p>
-              )}
-            </div>
-            {editable && (
-              <div className="inset">
-                <AgencyCostForm jobId={job.id} />
-              </div>
-            )}
+          <div className="section-body padded">
+            <BottomLine
+              jobId={job.id}
+              currency={job.currency}
+              budget={job.budget_target_net}
+              editable={editable}
+              options={withCosts.filter((s) => s.status !== "declined").map((s) => ({ id: s.id, vendor: s.vendor, total: s.total, awarded: s.status === "awarded", lowest: s.lowestTotal }))}
+              costs={agencyCosts.map((c) => ({ id: c.id, label: c.label, amount: Number(c.amount_net) }))}
+            />
           </div>
         </Section>
       </div>

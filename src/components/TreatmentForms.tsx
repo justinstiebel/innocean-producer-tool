@@ -90,7 +90,7 @@ export function AddTreatmentForm({
       <div className="row" style={{ alignItems: "flex-end" }}>
         <label style={{ flex: "2 1 240px" }}>
           Treatment file (PDF)
-          <input ref={fileInput} type="file" accept=".pdf,.ppt,.pptx,.key,.doc,.docx" />
+          <input ref={fileInput} type="file" accept=".pdf,.ppt,.pptx,.doc,.docx" />
         </label>
         {files.length > 0 && (
           <label style={{ flex: "2 1 200px" }}>

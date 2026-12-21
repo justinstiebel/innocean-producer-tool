@@ -573,3 +573,31 @@ dl.role-guide dd { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
 .tag.faint { color: var(--faint); }
 .back-link { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); text-decoration: none; margin-bottom: 4px; }
 .back-link:hover { color: var(--text); }
+
+/* Bottom line, interactive -------------------------------------------------- */
+.basis-picker { border: 0; padding: 0; margin: 0; }
+.basis-picker legend { padding: 0; margin-bottom: 6px; }
+.segmented { display: flex; flex-wrap: wrap; gap: 6px; }
+.segmented label { display: inline-flex; align-items: baseline; gap: 8px; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--raised); cursor: pointer; font-size: 14px; }
+.segmented label:hover { border-color: var(--border-strong); }
+.segmented label.on { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
+.segmented input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.segmented label:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.budget-bar { position: relative; display: flex; height: 8px; margin-top: 10px; padding: 0 !important; border: 0 !important; border-radius: 4px; background: var(--surface); overflow: visible; }
+.budget-bar .seg { display: block; height: 100%; }
+.budget-bar .seg.production { background: var(--text); border-radius: 4px 0 0 4px; }
+.budget-bar .seg.agency { background: var(--faint); }
+.budget-bar .target { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--good); }
+.budget-bar .target.over { background: var(--bad); }
+.agency-costs { list-style: none; margin: 0; padding: 0; max-width: 640px; }
+.agency-cost { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); }
+.agency-cost:first-child { border-top: 0; }
+.agency-cost > span:first-child { flex: 1; }
+.agency-cost-form { display: flex; flex: 1; align-items: center; gap: 8px; }
+.agency-cost-form input[name="label"] { flex: 3 1 200px; }
+.agency-cost-form input[name="amount"] { flex: 0 1 130px; text-align: right; }
+.agency-cost .save-state { min-width: 90px; }
+.agency-cost .notice { flex-basis: 100%; margin: 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+button.chip { height: auto; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 400; background: var(--raised); border: 1px solid var(--border); color: var(--muted); }
+button.chip:hover { color: var(--text); border-color: var(--border-strong); }
