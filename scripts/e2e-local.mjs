@@ -330,6 +330,48 @@ ok("details and activity are folded; status change, upload and teammate are logg
   await p.goto(jobUrl);
 }
 
+// Phase 4: timings and calendar invites.
+{
+  await p.goto(`${jobUrl}/timings`);
+  await p.fill('#add input[name="title"]', "Pre-production meeting");
+  await p.fill('#add input[name="date"]', "2027-03-02");
+  await p.fill('#add input[name="start_time"]', "10:00");
+  await p.fill('#add input[name="end_time"]', "12:00");
+  await p.fill('#add input[name="location"]', "Frankfurt, room 4");
+  await p.click('#add button:has-text("Add the job team")');
+  assert.match(await p.inputValue('#add textarea[name="attendees"]'), new RegExp(users.account.replace(/[.]/g, "\\.")));
+  await p.click('#add button[aria-label="Add to timings"]');
+  await p.waitForSelector("text=Added to the timings.");
+  await p.reload();
+  await p.waitForSelector(".timing >> text=Pre-production meeting");
+  await p.waitForSelector(".timing >> text=Tue 2 Mar, 10:00–12:00");
+  await p.waitForSelector(".timing >> text=2 invited");
+
+  const href = await p.getAttribute('a:has-text("Send invite")', "href");
+  const res = await producer.context.request.get(`${APP}${href}`);
+  assert.equal(res.status(), 200);
+  assert.match(res.headers()["content-type"], /text\/calendar.*method=REQUEST/);
+  const ics = (await res.text()).replace(/\r\n /g, "");
+  assert.match(ics, /DTSTART:20270302T090000Z/);
+  assert.match(ics, new RegExp(`ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:${users.account.replace(/[.]/g, "\\.")}`));
+  assert.match(ics, new RegExp(`SUMMARY:${jobNumber} Pre-production meeting`));
+  ok("a date is added with the team invited; the invite file is right");
+
+  // Move it: the invite's sequence goes up so calendars update the meeting.
+  await p.click('.timing summary:has-text("Change or remove")');
+  await p.fill('.timing input[name="start_time"]', "14:00");
+  await p.fill('.timing input[name="end_time"]', "16:00");
+  await p.click('.timing button[aria-label="Save changes"]');
+  await p.waitForSelector("text=Send the invite again so calendars update");
+  const again = (await (await producer.context.request.get(`${APP}${href}`)).text()).replace(/\r\n /g, "");
+  assert.match(again, /SEQUENCE:1/);
+  assert.match(again, /DTSTART:20270302T130000Z/);
+  await p.reload();
+  await shot(p, "14-timings");
+  ok("moving a date updates the same invite");
+  await p.goto(jobUrl);
+}
+
 const removeLast = await p.locator('li.person:has-text("Pia Producer") button:has-text("Remove")').first();
 await removeLast.click();
 await p.waitForURL(/error=team/);
@@ -367,6 +409,14 @@ ok("account person sees the job read-only, no upload, no team changes");
   await a.waitForSelector(".logline");
   assert.equal(await a.locator('button:has-text("Add treatment")').count(), 0);
   ok("account opens the client view and reads treatments, without editing");
+  await a.goto(`${jobUrl}/timings`);
+  await a.waitForSelector(".timing >> text=Pre-production meeting");
+  assert.equal(await a.locator('a:has-text("Send invite")').count(), 0);
+  const plain = await account.context.request.get(`${APP}/jobs/${new URL(jobUrl).pathname.split("/")[2]}/timings/ics`);
+  assert.doesNotMatch(await plain.text(), /ATTENDEE|METHOD:REQUEST/);
+  const sneaky = await account.context.request.get(`${APP}${await a.getAttribute('a:has-text("My calendar")', "href")}&invite=1`);
+  assert.doesNotMatch(await sneaky.text(), /ATTENDEE|METHOD:REQUEST/);
+  ok("account sees timings and adds them to a calendar, but can't send invites");
 }
 
 const dlA = await account.context.request.get(`${APP}${href}`);
@@ -389,6 +439,11 @@ await o.goto(`${jobUrl}/bids`);
 await o.waitForSelector("text=could not be found");
 assert.equal(await o.locator("text=North Films").count(), 0);
 ok("outsider can't see the bids");
+{
+  const r = await outsider.context.request.get(`${jobUrl}/timings/ics`);
+  assert.equal(r.status(), 404);
+  ok("outsider can't download the timings");
+}
 
 // Mobile check: no input under 16px (stops iPhone zoom).
 {

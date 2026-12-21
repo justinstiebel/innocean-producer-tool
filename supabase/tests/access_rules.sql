@@ -225,6 +225,30 @@ set role authenticated;
 select pg_temp.check((select count(*) = 0 from public.treatments), 'outsider sees no treatments');
 reset role;
 
+-- Phase 4: timings -----------------------------------------------------------------
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
+set role authenticated;
+insert into public.timings (job_id, kind, title, starts_at, ends_at, attendees)
+values ('11111111-1111-1111-1111-111111111111', 'meeting', 'PPM', '2027-03-01 09:00+01', '2027-03-01 11:00+01', '{anna@innocean.eu}');
+select pg_temp.check((select sequence = 0 and created_by = auth.uid() from public.timings), 'producer adds a date');
+update public.timings set starts_at = '2027-03-02 09:00+01', ends_at = '2027-03-02 11:00+01';
+select pg_temp.check((select sequence = 1 from public.timings), 'moving a date raises its invite sequence');
+select pg_temp.refused($$update public.timings set ends_at = '2027-01-01 00:00+01'$$, 'a date cannot end before it starts');
+select pg_temp.refused($$update public.timings set attendees = '{"x@y.z, evil <a@b>"}'$$, 'attendees must be plain addresses');
+select pg_temp.refused($$update public.timings set sequence = 0$$, 'invite sequence is not set by hand');
+reset role;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000d1', false);
+set role authenticated;
+select pg_temp.check((select count(*) = 1 from public.timings), 'creative sees the timings');
+select pg_temp.refused($$insert into public.timings (job_id, title, starts_at) values ('11111111-1111-1111-1111-111111111111', 'Sneaky', now())$$, 'creative cannot add dates');
+reset role;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false);
+set role authenticated;
+select pg_temp.check((select count(*) = 0 from public.timings), 'outsider sees no timings');
+reset role;
+
 -- Outsider (allowed domain, not on the job) ------------------------------------
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false);
 set role authenticated;
