@@ -140,4 +140,11 @@ reset role;
 
 select pg_temp.check((select count(*) > 0 from public.audit_log where entity = 'jobs' and action = 'delete'), 'deletion stays in the audit trail');
 
+-- Direct function calls -----------------------------------------------------------
+select pg_temp.check(not has_function_privilege('anon', 'public.can_read_job(uuid)', 'execute'), 'visitors cannot call access helpers');
+select pg_temp.check(has_function_privilege('authenticated', 'public.can_read_job(uuid)', 'execute'), 'signed-in users can run access helpers for policies');
+select pg_temp.check(not has_function_privilege('authenticated', 'public.email_is_allowed(text)', 'execute'), 'nobody can probe the allow list');
+select pg_temp.check(not has_function_privilege('authenticated', 'public.write_audit()', 'execute'), 'nobody can call trigger functions directly');
+select pg_temp.check(not has_function_privilege('anon', 'public.handle_new_user()', 'execute'), 'visitors cannot call the sign-up trigger');
+
 \echo 'All access rule tests passed.'
