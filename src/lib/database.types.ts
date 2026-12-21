@@ -304,6 +304,10 @@ export type AgencyCostRow = {
   label: string;
   amount_net: number;
   kind: "markup" | "fee" | "cost";
+  quantity: number;
+  unit: "flat" | "day" | "hour" | "item" | "percent";
+  rate: number | null;
+  position: number;
   created_by: string | null;
   created_at: string;
 };
@@ -365,7 +369,11 @@ export type Database = {
         { bid_id: string; job_id: string; category: CostCategory; amount_net: number; note?: string | null },
         { amount_net?: number; note?: string | null }
       >;
-      agency_costs: Table<AgencyCostRow, { job_id: string; label: string; amount_net: number; kind?: AgencyCostRow["kind"] }, { label?: string; amount_net?: number; kind?: AgencyCostRow["kind"] }>;
+      agency_costs: Table<
+        AgencyCostRow,
+        { job_id: string; label: string; amount_net: number } & Partial<Pick<AgencyCostRow, "kind" | "quantity" | "unit" | "rate" | "position">>,
+        Partial<Pick<AgencyCostRow, "label" | "amount_net" | "kind" | "quantity" | "unit" | "rate" | "position">>
+      >;
       freelancers: Table<
         FreelancerRow,
         Pick<FreelancerRow, "name" | "buy_rate" | "sell_rate"> & Partial<Pick<FreelancerRow, "email" | "currency" | "notes" | "active">>,

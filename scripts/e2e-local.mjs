@@ -344,20 +344,33 @@ let northUrl;
   await p.waitForSelector("text=Crew: 50 % above the other bids");
   await p.waitForSelector("text=Post-production: nothing listed");
   await p.waitForSelector("text=Production fee is 26 % of direct costs.");
-  await p.click('#add-agency-cost button.chip:has-text("Travel to the shoot")');
-  assert.equal(await p.inputValue('#add-agency-cost input[name="label"]'), "Travel to the shoot");
-  await p.fill('#add-agency-cost input[name="label"]', "Agency producer travel");
-  await p.fill('#add-agency-cost input[name="amount"]', "3000");
-  await p.click('#add-agency-cost button:has-text("Add")');
-  await p.waitForSelector('.agency-cost input[value="Agency producer travel"]');
-  // Edit in place: the total follows as you type, and saves when you leave the field.
-  const costAmount = p.locator('.agency-cost input[name="amount"]').first();
-  await costAmount.fill("4.000");
+  // The bottom line is a small bidding sheet: quick-add a line, type, it saves as you go.
+  await p.click('#agency-sheet button.chip:has-text("Travel to the shoot")');
+  const travel = p.locator("#agency-sheet tr.sheet-row").last();
+  assert.equal(await travel.locator('input[name="label"]').inputValue(), "Travel to the shoot");
+  await travel.locator('input[name="label"]').fill("Agency producer travel");
+  await travel.locator('input[name="rate"]').fill("3000");
+  await travel.locator('input[name="rate"]').press("Tab");
+  await p.locator("#bottom-line h2, h1").first().click();
+  await p.waitForSelector('#agency-sheet tr.sheet-row.saved input[value="Agency producer travel"]');
+  // Edit in place: the total follows as you type, and saves when you leave the row.
+  await travel.locator('input[name="rate"]').fill("4.000");
   await p.waitForSelector("#bottom-line >> text=€138,000");
-  await costAmount.blur();
-  await p.waitForSelector("#bottom-line >> text=Saved");
+  await p.locator("h1").first().click();
+  await p.waitForSelector('#agency-sheet tr.sheet-row.saved input[value="Agency producer travel"]');
+  // Days x rate, then removed again.
+  await p.click('#agency-sheet button.chip:has-text("Agency producer")');
+  const days = p.locator("#agency-sheet tr.sheet-row").last();
+  await days.locator('input[name="quantity"]').fill("2");
+  await days.locator('input[name="rate"]').fill("850");
+  await p.waitForSelector("#agency-sheet >> text=€1,700");
+  await p.locator("h1").first().click();
+  await p.waitForSelector('#agency-sheet tr.sheet-row.saved input[value="Agency producer"]');
+  await days.locator('button[aria-label="Remove Agency producer"]').click();
+  await p.waitForSelector('#agency-sheet input[value="Agency producer"]', { state: "detached" });
   await p.reload();
-  assert.equal(await p.locator('.agency-cost input[name="amount"]').first().inputValue(), "4000");
+  assert.equal(await p.locator('#agency-sheet tr.sheet-row input[name="rate"]').first().inputValue(), "4000");
+  assert.equal(await p.locator('#agency-sheet input[value="Agency producer"]').count(), 0);
   await p.waitForSelector("#bottom-line >> text=North Films (lowest bid so far)");
   // 134,000 + 4,000 = 138,000 against 250,000
   await p.waitForSelector("#bottom-line >> text=€138,000");
@@ -366,7 +379,7 @@ let northUrl;
   await p.click('#bottom-line .segmented label:has-text("Polar Pictures")');
   await p.waitForSelector("#bottom-line >> text=A what-if");
   await p.waitForSelector("#bottom-line >> text=€150,000");
-  ok("comparison flags lines to question; agency costs feed the bottom line, edited in place");
+  ok("comparison flags lines to question; the bottom-line sheet adds lines, works out days x rate, saves as you go");
 
   await p.goto(north);
   await p.selectOption('select[name="status"]', "awarded");

@@ -39,7 +39,7 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
   const [{ data: bidData }, { data: lineData }, { data: costData }, { data: propData }] = await Promise.all([
     supabase.from("bids").select("*").eq("job_id", id).order("created_at"),
     supabase.from("bid_lines").select("*").eq("job_id", id),
-    supabase.from("agency_costs").select("*").eq("job_id", id).order("created_at"),
+    supabase.from("agency_costs").select("*").eq("job_id", id).order("position").order("created_at"),
     supabase.from("buyout_proposals").select("bid_id").eq("job_id", id).eq("status", "proposed"),
   ]);
   const allBids = (bidData ?? []) as BidRow[];
@@ -275,7 +275,7 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
               budget={job.budget_target_net}
               editable={editable}
               options={withCosts.filter((s) => s.status !== "declined").map((s) => ({ id: s.id, vendor: s.vendor, total: s.total + followUpTotal(s.id), followUps: followUpTotal(s.id), awarded: s.status === "awarded", lowest: s.lowestTotal }))}
-              costs={agencyCosts.map((c) => ({ id: c.id, label: c.label, amount: Number(c.amount_net), kind: c.kind }))}
+              costs={agencyCosts.map((c) => ({ id: c.id, label: c.label, amount: Number(c.amount_net), kind: c.kind, quantity: Number(c.quantity), unit: c.unit, rate: c.rate == null ? null : Number(c.rate) }))}
             />
           </div>
         </Section>
