@@ -24,6 +24,4 @@ export async function requireUser() {
   return { supabase, profile: profile as ProfileRow };
 }
 
-export function siteUrl(): string {
-  return (process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000").replace(/\/$/, "");
-}
+export { siteUrl } from "@/lib/env";

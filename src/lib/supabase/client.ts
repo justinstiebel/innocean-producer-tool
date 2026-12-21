@@ -1,10 +1,12 @@
-import { createBrowserClient } from "@supabase/ssr";
-import type { Database } from "@/lib/database.types";
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 
-// Browser client, used for direct file uploads to storage.
-export function createClient() {
-  return createBrowserClient<Database>(
+// Browser client for one job only: sending a file to a signed upload
+// link the server has issued. It holds no session; the sign-in cookie
+// is HttpOnly and never reaches page scripts.
+export function createUploadClient() {
+  return createSupabaseClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } },
   );
 }

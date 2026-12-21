@@ -102,6 +102,8 @@ export type Database = {
       is_admin: { Args: Record<string, never>; Returns: boolean };
       can_edit_job: { Args: { p_job_id: string }; Returns: boolean };
       job_role_of: { Args: { p_job_id: string }; Returns: JobRole | null };
+      can_upload_kind: { Args: { p_job_id: string; p_kind: FileKind }; Returns: boolean };
+      job_has_members: { Args: { p_job_id: string }; Returns: boolean };
     };
     Enums: {
       job_role: JobRole;

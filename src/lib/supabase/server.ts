@@ -1,6 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
-import { supabaseEnv } from "@/lib/env";
+import { authCookieOptions, supabaseEnv } from "@/lib/env";
 import type { Database } from "@/lib/database.types";
 
 // One client per request, acting as the signed-in person.
@@ -9,6 +9,7 @@ export async function createClient() {
   const { url, key } = supabaseEnv();
 
   return createServerClient<Database>(url, key, {
+    cookieOptions: authCookieOptions(),
     cookies: {
       getAll() {
         return cookieStore.getAll();
