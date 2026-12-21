@@ -132,7 +132,7 @@ describe("display", () => {
     expect(describeAudit({ action: "insert", entity: "jobs", details: {} })).toBe("created the job");
     expect(
       describeAudit({ action: "update", entity: "jobs", details: { status: { from: "briefing", to: "bidding" } } }),
-    ).toBe("changed status to Bidding");
+    ).toBe("changed status to Triple bid");
     expect(
       describeAudit(
         { action: "insert", entity: "job_members", details: { user_id: "u1", role: "account" } },

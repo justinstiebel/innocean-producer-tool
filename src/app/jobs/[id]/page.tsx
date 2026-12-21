@@ -1,3 +1,4 @@
+import { JobFlow } from "@/components/JobFlow";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -19,7 +20,6 @@ import { requireUser } from "@/lib/session";
 import {
   BIDDING_LABELS,
   ROLE_LABELS,
-  STATUS_LABELS,
   canDeleteJob,
   canEditJob,
   canSeeCosts,
@@ -251,13 +251,14 @@ export default async function JobPage({
       <div className="page-head">
         <div className="spread">
           <h1>{job.title}</h1>
-          <span className={`status ${job.status}`}>{STATUS_LABELS[job.status]}</span>
         </div>
         <div className="meta">
           {meta.length ? meta.map((m, i) => <span key={i} className={i ? "dot-sep" : undefined}>{m}</span>) : <span>No job number yet</span>}
           <span className="dot-sep">You: {myRole ? ROLE_LABELS[myRole] : profile.is_admin ? "Admin" : profile.is_head ? "Head of Production" : "–"}</span>
         </div>
       </div>
+
+      <JobFlow jobId={job.id} status={job.status} editable={editable} />
 
       {error && ERRORS[error] && <p className="notice error" role="alert">{ERRORS[error]}</p>}
 

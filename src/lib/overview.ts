@@ -40,7 +40,7 @@ export function flagsFor(f: JobFacts): Flag[] {
   else if (f.daysQuiet != null && f.daysQuiet >= 7) flags.push({ tone: "warn", text: `Quiet for ${f.daysQuiet} days` });
   if (f.producers.length === 0) flags.push({ tone: "bad", text: "No producer on the job" });
   if (f.status === "briefing" && f.briefs === 0) flags.push({ tone: "warn", text: "No brief yet" });
-  if (f.status === "bidding" && f.bids === 0) flags.push({ tone: "warn", text: "Bidding, but no bids in yet" });
+  if (f.status === "bidding" && f.bids === 0) flags.push({ tone: "warn", text: "In triple bid, but no bids in yet" });
   if ((f.status === "awarded" || f.status === "in_production") && !f.awarded) flags.push({ tone: "warn", text: "No bid marked as awarded" });
   if ((f.status === "awarded" || f.status === "in_production") && !f.nextDate) flags.push({ tone: "warn", text: "No dates ahead in the timings" });
   if ((f.buyoutsToCheck ?? 0) > 0) flags.push({ tone: "warn", text: `${f.buyoutsToCheck} buyout ${f.buyoutsToCheck === 1 ? "line" : "lines"} from bids to check` });

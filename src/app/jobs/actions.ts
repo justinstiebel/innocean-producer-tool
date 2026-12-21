@@ -9,6 +9,7 @@ import {
   FILE_TYPES,
   MAX_FILE_BYTES,
   ROLES,
+  STATUSES,
   contentMatchesExtension,
   emailSchema,
   fileExtension,
@@ -16,7 +17,7 @@ import {
   readJobForm,
   storagePath,
 } from "@/lib/domain";
-import type { FileKind, JobRole } from "@/lib/database.types";
+import type { FileKind, JobRole, JobStatus } from "@/lib/database.types";
 import { LIMITS } from "@/lib/rate-limit";
 import { logSecurityEvent } from "@/lib/security-log";
 import { supabaseEnv } from "@/lib/env";
@@ -327,4 +328,17 @@ export async function deleteFile(form: FormData) {
   }
   await supabase.storage.from("job-files").remove(data.map((d) => d.storage_path));
   revalidatePath(`/jobs/${jobId}`, "layout");
+}
+
+// Moves a job along the flow (or back a step).
+export async function setJobStatus(form: FormData) {
+  const { supabase, profile, limited } = await signedInWriter();
+  const id = uuid.safeParse(form.get("id"));
+  const status = String(form.get("status") ?? "");
+  if (limited || !id.success || !(STATUSES as string[]).includes(status)) return;
+  const { error } = await supabase.from("jobs").update({ status: status as JobStatus }).eq("id", id.data);
+  if (error) dbError(error.message, { action: "setJobStatus", user: profile.id, job: id.data });
+  revalidatePath(`/jobs/${id.data}`, "layout");
+  revalidatePath("/jobs");
+  revalidatePath("/overview");
 }
