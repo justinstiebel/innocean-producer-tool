@@ -294,6 +294,43 @@ set role authenticated;
 select pg_temp.check((select count(*) = 0 from public.buyouts), 'outsider sees no buyouts');
 reset role;
 
+-- AI layer: the producer's read, dismissals, call log ----------------------------------
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
+set role authenticated;
+insert into public.job_state (job_id, health, summary, items, generated_by)
+  values ('11111111-1111-1111-1111-111111111111', 'attention', 'Two bids in, one missing.', '[]', auth.uid());
+select pg_temp.check((select count(*) = 1 from public.job_state), 'producer stores the read');
+select pg_temp.refused($$insert into public.job_state (job_id, summary, generated_by) values ('11111111-1111-1111-1111-111111111111', 'x', '00000000-0000-0000-0000-0000000000c1')$$, 'the read cannot be stored in someone else''s name');
+select pg_temp.refused($$update public.job_state set summary = repeat('x', 2000)$$, 'over-long summaries are refused');
+insert into public.ai_dismissals (user_id, job_id, fingerprint) values (auth.uid(), '11111111-1111-1111-1111-111111111111', 'abc');
+select pg_temp.check((select count(*) = 1 from public.ai_dismissals), 'producer dismisses a point');
+insert into public.ai_calls (user_id, job_id, task, model, input_tokens, output_tokens, cost_usd) values (auth.uid(), '11111111-1111-1111-1111-111111111111', 'check', 'claude-opus-5-5', 100, 20, 0.01);
+select pg_temp.refused($$insert into public.ai_calls (user_id, task, model) values ('00000000-0000-0000-0000-0000000000c1', 'ask', 'm')$$, 'AI calls cannot be logged in someone else''s name');
+select pg_temp.refused($$update public.ai_calls set cost_usd = 0$$, 'the AI call log cannot be rewritten');
+update public.profiles set ai_level = 'quiet' where id = auth.uid();
+select pg_temp.check((select ai_level = 'quiet' from public.profiles where id = auth.uid()), 'people set their own noise level');
+select pg_temp.refused($$update public.profiles set ai_level = 'loud' where id = auth.uid()$$, 'unknown noise levels are refused');
+reset role;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false);
+set role authenticated;
+select pg_temp.check((select count(*) = 0 from public.job_state), 'account does not see the assistant''s read');
+select pg_temp.refused($$insert into public.job_state (job_id, summary, generated_by) values ('11111111-1111-1111-1111-111111111111', 'x', auth.uid()) on conflict (job_id) do update set summary = 'x'$$, 'account cannot write the read');
+select pg_temp.check((select count(*) = 0 from public.ai_dismissals), 'dismissals are private to each person');
+select pg_temp.check((select count(*) = 0 from public.ai_calls), 'people do not see others'' AI calls');
+reset role;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000d1', false);
+set role authenticated;
+select pg_temp.check((select count(*) = 0 from public.job_state), 'creative does not see the read');
+reset role;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false);
+set role authenticated;
+select pg_temp.check((select count(*) = 0 from public.job_state), 'outsider sees no read');
+select pg_temp.refused($$insert into public.ai_dismissals (user_id, job_id, fingerprint) values (auth.uid(), '11111111-1111-1111-1111-111111111111', 'x')$$, 'outsider cannot dismiss on a job they cannot see');
+reset role;
+
 -- Briefs as uploaded files ------------------------------------------------------------
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
 set role authenticated;

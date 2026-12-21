@@ -4,17 +4,25 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { BRIEF_TEXT_SYSTEM, briefTextPrompt } from "@/lib/briefs";
 import { BUYOUT_SCAN_SYSTEM, buyoutScanPrompt, buyoutScanSchema, type BuyoutScan, type ScanInput } from "@/lib/buyout-scan";
 import { z } from "zod";
+import { ASK_SYSTEM, JOB_CHECK_SYSTEM, type ChatTurn, type Usage } from "@/lib/assistant";
+import { jobCheckSchema, type CheckItem, type JobCheck } from "@/lib/job-checks";
 import { OVERVIEW_SYSTEM, overviewPrompt, type JobFacts } from "@/lib/overview";
 import { SUMMARY_SYSTEM, summaryPrompt, treatmentSummarySchema, type TreatmentSummary } from "@/lib/treatments";
 
 // Claude runs on the server only. With no ANTHROPIC_API_KEY set the AI
 // features stay switched off and the app offers the manual route instead.
 
-const MODEL = "claude-opus-5-5";
+export const MODEL = "claude-opus-5-5";
 export const AI_MAX_PDF_BYTES = 20 * 1024 * 1024;
 
 export function aiEnabled(): boolean {
-  return Boolean(process.env.ANTHROPIC_API_KEY);
+  return Boolean(process.env.ANTHROPIC_API_KEY) || aiFake();
+}
+
+// For local end-to-end tests only: canned answers instead of calling Claude.
+// Never on in a production build.
+export function aiFake(): boolean {
+  return process.env.AI_FAKE === "1" && process.env.NODE_ENV !== "production";
 }
 
 let client: Anthropic | null = null;
@@ -162,6 +170,16 @@ export type BuyoutScanResult = { scan: BuyoutScan } | { error: string };
 export async function findBuyoutsInBid(pdf: Uint8Array | null, input: ScanInput): Promise<BuyoutScanResult> {
   if (!aiEnabled()) return { error: "AI reading is switched off on this site." };
   if (pdf && pdf.byteLength > AI_MAX_PDF_BYTES) return { error: "That bid PDF is over 20 MB, too big to read automatically." };
+  if (aiFake()) {
+    return {
+      scan: {
+        lines: [
+          { line: "Music licence, 12 months, all media, Europe", verdict: "buyout", reason: "Test: music licence with a term.", kind: "music", name: "Main track", holder: null, media: ["all"], territories: "Europe", term_months: 12, starts_on: null, ends_on: null, fee: 9000, renewal_terms: null, replaces_buyout_id: null },
+          { line: "Catering", verdict: "not_buyout", reason: "Test.", kind: "other", name: "Catering", holder: null, media: [], territories: null, term_months: null, starts_on: null, ends_on: null, fee: null, renewal_terms: null, replaces_buyout_id: null },
+        ],
+      },
+    };
+  }
   const content: Anthropic.Beta.Messages.BetaContentBlockParam[] = [];
   if (pdf) content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: Buffer.from(pdf).toString("base64") } });
   content.push({ type: "text", text: buyoutScanPrompt({ ...input, hasFile: Boolean(pdf) }) });
@@ -188,4 +206,80 @@ export async function findBuyoutsInBid(pdf: Uint8Array | null, input: ScanInput)
     console.error(JSON.stringify({ ai_error: "unknown", message: String(error), task: "buyout_scan" }));
     return { error: "The bid couldn't be read automatically." };
   }
+}
+
+export type JobCheckResult = { check: JobCheck; usage: Usage } | { error: string };
+
+// The producer's read of one job: summary plus what the fixed rules missed.
+export async function checkJob(dossier: string, ruleItems: CheckItem[]): Promise<JobCheckResult> {
+  if (!aiEnabled()) return { error: "AI is switched off on this site." };
+  if (aiFake()) {
+    return {
+      check: {
+        summary: "Test read: the job is moving; settle the shoot plan next.",
+        items: [{ key: "night-shoot", role: "architect", severity: "soon", area: "treatments", title: "Treatment needs a night shoot the bid doesn't price", detail: "Test item.", action: "Ask the production company to price it." }],
+      },
+      usage: { input_tokens: 1000, output_tokens: 100 },
+    };
+  }
+  const fixed = ruleItems.length ? ruleItems.map((i) => `- ${i.title}`).join("\n") : "- none";
+  try {
+    const response = await anthropic().beta.messages.parse({
+      model: MODEL,
+      max_tokens: 8000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "medium", format: betaZodOutputFormat(jobCheckSchema) },
+      system: [{ type: "text", text: JOB_CHECK_SYSTEM }],
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: `<job_file>\n${dossier}\n</job_file>`, cache_control: { type: "ephemeral" } },
+            { type: "text", text: `Fixed checks already raised (don't repeat these):\n${fixed}\n\nWrite the read.` },
+          ],
+        },
+      ],
+    });
+    if (response.stop_reason === "refusal") return { error: "The assistant couldn't read this job." };
+    const parsed = response.parsed_output ? jobCheckSchema.safeParse(response.parsed_output) : null;
+    if (!parsed?.success) return { error: "The read came back incomplete. Try again." };
+    return { check: parsed.data, usage: response.usage };
+  } catch (error) {
+    return { error: aiErrorText(error, "job_check") };
+  }
+}
+
+function aiErrorText(error: unknown, task: string): string {
+  if (error instanceof Anthropic.RateLimitError) return "The AI service is busy. Try again in a minute.";
+  if (error instanceof Anthropic.APIError) {
+    console.error(JSON.stringify({ ai_error: error.status, message: error.message, task }));
+    return "The AI service didn't answer. Try again later.";
+  }
+  console.error(JSON.stringify({ ai_error: "unknown", message: String(error), task }));
+  return "Something went wrong. Try again.";
+}
+
+// Answers a question about one job, streamed as it is written.
+export function askJob(dossier: string, turns: ChatTurn[]) {
+  const messages: Anthropic.Beta.Messages.BetaMessageParam[] = turns.map((t, i) =>
+    i === 0
+      ? {
+          role: "user",
+          content: [
+            { type: "text", text: `<job_file>\n${dossier}\n</job_file>`, cache_control: { type: "ephemeral" } },
+            { type: "text", text: t.content },
+          ],
+        }
+      : { role: t.role, content: t.content },
+  );
+  return anthropic().beta.messages.stream({
+    model: MODEL,
+    max_tokens: 4000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    output_config: { effort: "low" },
+    system: [{ type: "text", text: ASK_SYSTEM }],
+    messages,
+  });
 }
