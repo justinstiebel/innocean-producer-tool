@@ -78,6 +78,16 @@ export function canDeleteJob(v: Viewer): boolean {
   return v.isAdmin;
 }
 
+// Money (bids, costs) is for producers, account and Head of Production.
+export function canSeeCosts(v: Viewer): boolean {
+  return v.isAdmin || v.role === "producer" || v.role === "account";
+}
+
+export function canAddBrief(v: Viewer, kind: "client_brief" | "creative_brief" | "production_brief"): boolean {
+  if (canEditJob(v)) return true;
+  return (v.role === "account" && kind === "client_brief") || (v.role === "creative" && kind === "creative_brief");
+}
+
 export function uploadableKinds(v: Viewer): FileKind[] {
   if (canEditJob(v)) return FILE_KINDS;
   if (v.role === "creative") return ["creative_brief", "script"];
@@ -380,6 +390,27 @@ export function describeAudit(entry: Pick<AuditRow, "action" | "entity" | "detai
     if (entry.action === "delete") return `deleted ${kind.toLowerCase()} "${str(d.name)}"`;
   }
 
+  if (entry.entity === "briefs") {
+    const briefNames: Record<string, string> = { client_brief: "client brief", creative_brief: "creative brief", production_brief: "production brief" };
+    const kind = briefNames[str(d.kind)] ?? "brief";
+    if (entry.action === "insert") return `saved ${kind} version ${String(d.version ?? "")}`.trim();
+    if (entry.action === "delete") return `deleted ${kind} version ${String(d.version ?? "")}`.trim();
+  }
+
+  if (entry.entity === "bids") {
+    if (entry.action === "insert") return `added a bid from ${str(d.vendor)}`;
+    if (entry.action === "delete") return `deleted the bid from ${str(d.vendor)}`;
+    const status = (d.status as { to?: string } | undefined)?.to;
+    if (status === "awarded") return "awarded a bid";
+    if (status) return `marked a bid ${status}`;
+    return "updated a bid";
+  }
+
+  if (entry.entity === "agency_costs") {
+    if (entry.action === "insert") return `added agency cost "${str(d.label)}"`;
+    if (entry.action === "delete") return `removed agency cost "${str(d.label)}"`;
+  }
+
   return `${entry.action} ${entry.entity}`;
 }
 
@@ -432,22 +463,26 @@ export const FILE_STAGES: { key: string; title: string; hint: string; kinds: Fil
 export type NextStep = { text: string; action: string; href: string } | null;
 
 // The one thing to do next on a job, in the order producers work.
+// Briefs count whether they were written here or uploaded as files.
 export function nextStep(input: {
   jobId: string;
   canEdit: boolean;
   teamSize: number;
   kinds: FileKind[];
+  briefs?: ("client_brief" | "creative_brief" | "production_brief")[];
+  bids?: number;
 }): NextStep {
   if (!input.canEdit) return null;
   const has = (k: FileKind[]) => k.some((x) => input.kinds.includes(x));
+  const brief = (k: "creative_brief" | "production_brief") => (input.briefs ?? []).includes(k);
   const base = `/jobs/${input.jobId}`;
   if (input.teamSize < 2)
     return { text: "Bring in account and creatives so everyone works from the same job.", action: "Add the team", href: `${base}#team` };
-  if (!has(["creative_brief", "script"]))
-    return { text: "Start with the agency's creative brief or script.", action: "Upload the brief", href: `${base}#files` };
-  if (!has(["production_brief"]))
-    return { text: "Write the production brief vendors will bid on.", action: "Upload the production brief", href: `${base}#files` };
-  if (!has(["bid"]))
-    return { text: "Collect the vendors' bids here as they arrive.", action: "Upload a bid", href: `${base}#files` };
+  if (!has(["creative_brief", "script"]) && !brief("creative_brief"))
+    return { text: "Start with the agency's creative brief or script.", action: "Add the brief", href: `${base}/briefs` };
+  if (!has(["production_brief"]) && !brief("production_brief"))
+    return { text: "Write the production brief vendors will bid on.", action: "Write the production brief", href: `${base}/briefs#production_brief` };
+  if (!has(["bid"]) && !input.bids)
+    return { text: "Collect the vendors' bids here as they arrive.", action: "Add a bid", href: `${base}/bids` };
   return null;
 }

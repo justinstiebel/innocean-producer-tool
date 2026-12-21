@@ -169,10 +169,11 @@ describe("search and guidance", () => {
   it("suggests the next step in working order", () => {
     const base = { jobId: "j", canEdit: true };
     expect(nextStep({ ...base, teamSize: 1, kinds: [] })?.action).toBe("Add the team");
-    expect(nextStep({ ...base, teamSize: 3, kinds: [] })?.action).toBe("Upload the brief");
-    expect(nextStep({ ...base, teamSize: 3, kinds: ["script"] })?.action).toBe("Upload the production brief");
-    expect(nextStep({ ...base, teamSize: 3, kinds: ["script", "production_brief"] })?.action).toBe("Upload a bid");
+    expect(nextStep({ ...base, teamSize: 3, kinds: [] })?.action).toBe("Add the brief");
+    expect(nextStep({ ...base, teamSize: 3, kinds: ["script"] })?.action).toBe("Write the production brief");
+    expect(nextStep({ ...base, teamSize: 3, kinds: ["script", "production_brief"] })?.action).toBe("Add a bid");
     expect(nextStep({ ...base, teamSize: 3, kinds: ["script", "production_brief", "bid"] })).toBeNull();
+    expect(nextStep({ ...base, teamSize: 3, kinds: [], briefs: ["creative_brief", "production_brief"], bids: 1 })).toBeNull();
     expect(nextStep({ ...base, canEdit: false, teamSize: 1, kinds: [] })).toBeNull();
   });
 });

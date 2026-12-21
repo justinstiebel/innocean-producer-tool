@@ -222,6 +222,76 @@ ok("details and activity are folded; status change, upload and teammate are logg
   ok("Ctrl K and the search widget open quick actions; Enter jumps to a job or action");
 }
 
+// Phase 2: briefs with versions.
+{
+  await p.goto(`${jobUrl}/briefs`);
+  const creative = 'section#creative_brief';
+  await p.fill(`${creative} textarea[name="body"]`, "Hero film, 60s. The TUCSON at dawn on a coastal road.");
+  await p.click(`${creative} button[aria-label="Save brief"]`);
+  await p.waitForSelector(`${creative} >> text=Version 1`);
+  await p.fill(`${creative} textarea[name="body"]`, "Hero film, 60s plus a 15s cut-down. The TUCSON at dawn on a coastal road.");
+  await p.fill(`${creative} input[name="change_note"]`, "Client added a 15s cut-down");
+  await p.click(`${creative} button[aria-label="Save new version"]`);
+  await p.waitForSelector(`${creative} >> text=Version 2`);
+  await p.waitForSelector(`${creative} >> text=Earlier versions`);
+  await p.waitForSelector(`${creative} >> text=Client added a 15s cut-down`);
+  await shot(p, "09-briefs");
+  await p.goto(jobUrl);
+  await p.waitForSelector(".next-step >> text=Write the production brief");
+  ok("briefs save as versions; the next step moves on to the production brief");
+}
+
+// Phase 2: bids, comparison, flags, agency costs, bottom line.
+{
+  const addBid = async (vendor, director) => {
+    await p.goto(`${jobUrl}/bids`);
+    await p.fill('input[name="vendor"]', vendor);
+    await p.fill('input[name="director"]', director);
+    await p.click('button:has-text("Add bid")');
+    await p.waitForURL(/\/bids\/[0-9a-f-]{36}$/);
+    return p.url();
+  };
+  const fillLines = async (lines) => {
+    for (const [c, v] of Object.entries(lines)) await p.fill(`input[name="line_${c}"]`, v);
+    await p.click('button[aria-label="Save bid"]');
+    await p.waitForSelector("text=Bid saved.");
+  };
+  const north = await addBid("North Films", "Ida Nord");
+  await fillLines({ crew: "60.000", equipment: "25000", post_production: "30000", production_fee: "14000", contingency: "5000" });
+  await p.reload();
+  assert.equal(await p.inputValue('input[name="line_crew"]'), "60000");
+  ok("a bid's cost lines save and come back (German thousands read right)");
+
+  await addBid("Polar Pictures", "Lars Pol");
+  await fillLines({ crew: "90000", equipment: "26000", production_fee: "30000" });
+  await shot(p, "10-bid-detail");
+
+  await p.goto(`${jobUrl}/bids`);
+  await p.waitForSelector("table.compare");
+  await p.waitForSelector("text=Crew: 50 % above the other bids");
+  await p.waitForSelector("text=Post-production: nothing listed");
+  await p.waitForSelector("text=Production fee is 26 % of direct costs.");
+  await p.fill('input[name="label"]', "Agency producer travel");
+  await p.fill('input[name="amount"]', "4000");
+  await p.click('#bottom-line button:has-text("Add")');
+  await p.waitForSelector("text=Agency producer travel");
+  await p.waitForSelector("#bottom-line >> text=North Films (lowest bid so far)");
+  // 134,000 + 4,000 = 138,000 against 250,000
+  await p.waitForSelector("#bottom-line >> text=€138,000");
+  await p.waitForSelector("#bottom-line >> text=€112,000 under");
+  ok("comparison flags lines to question; agency costs feed the bottom line");
+
+  await p.goto(north);
+  await p.selectOption('select[name="status"]', "awarded");
+  await p.click('button[aria-label="Save bid"]');
+  await p.waitForSelector("text=Bid saved.");
+  await p.goto(`${jobUrl}/bids`);
+  await p.waitForSelector("#bottom-line >> text=North Films (awarded)");
+  await shot(p, "11-bids");
+  ok("awarding a bid makes it the bottom line");
+  await p.goto(jobUrl);
+}
+
 const removeLast = await p.locator('li.person:has-text("Pia Producer") button:has-text("Remove")').first();
 await removeLast.click();
 await p.waitForURL(/error=team/);
@@ -245,6 +315,16 @@ assert.equal(await a.locator('button:has-text("Remove")').count(), 0);
 await shot(a, "04-job-account");
 ok("account person sees the job read-only, no upload, no team changes");
 
+{
+  await a.goto(`${jobUrl}/bids`);
+  await a.waitForSelector("table.compare");
+  assert.equal(await a.locator('button:has-text("Add bid")').count(), 0);
+  await a.goto(`${jobUrl}/briefs`);
+  assert.equal(await a.locator('section#production_brief textarea').count(), 0);
+  assert.equal(await a.locator('section#client_brief textarea').count(), 1);
+  ok("account sees bids read-only and can add the client brief only");
+}
+
 const dlA = await account.context.request.get(`${APP}${href}`);
 assert.equal(dlA.status(), 200);
 ok("account person can open job files");
@@ -261,6 +341,10 @@ assert.equal(await o.locator("text=TUCSON launch film").count(), 0);
 const dlO = await outsider.context.request.get(`${APP}${href}`);
 assert.equal(dlO.status(), 404);
 ok("outsider can't see the job or its files");
+await o.goto(`${jobUrl}/bids`);
+await o.waitForSelector("text=could not be found");
+assert.equal(await o.locator("text=North Films").count(), 0);
+ok("outsider can't see the bids");
 
 // Mobile check: no input under 16px (stops iPhone zoom).
 {

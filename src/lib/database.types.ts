@@ -18,6 +18,23 @@ export type FileKind =
   | "contract"
   | "other";
 
+export type BriefKind = "client_brief" | "creative_brief" | "production_brief";
+export type BidStatus = "invited" | "received" | "shortlisted" | "awarded" | "declined";
+export type CostCategory =
+  | "pre_production"
+  | "crew"
+  | "talent"
+  | "equipment"
+  | "studio_location"
+  | "art_wardrobe"
+  | "travel"
+  | "post_production"
+  | "music_sound"
+  | "insurance"
+  | "production_fee"
+  | "contingency"
+  | "other";
+
 type Table<Row, Insert, Update = Partial<Insert>> = {
   Row: Row;
   Insert: Insert;
@@ -82,6 +99,50 @@ export type AuditRow = {
   created_at: string;
 };
 
+export type BriefRow = {
+  id: string;
+  job_id: string;
+  kind: BriefKind;
+  version: number;
+  body: string;
+  change_note: string | null;
+  file_id: string | null;
+  created_by: string | null;
+  created_at: string;
+};
+
+export type BidRow = {
+  id: string;
+  job_id: string;
+  vendor: string;
+  director: string | null;
+  status: BidStatus;
+  currency: string;
+  received_on: string | null;
+  notes: string | null;
+  file_id: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type BidLineRow = {
+  bid_id: string;
+  job_id: string;
+  category: CostCategory;
+  amount_net: number;
+  note: string | null;
+};
+
+export type AgencyCostRow = {
+  id: string;
+  job_id: string;
+  label: string;
+  amount_net: number;
+  created_by: string | null;
+  created_at: string;
+};
+
 export type Database = {
   public: {
     Tables: {
@@ -96,6 +157,22 @@ export type Database = {
         Partial<JobFileRow> & { job_id: string; kind: FileKind; name: string; storage_path: string }
       >;
       audit_log: Table<AuditRow, never, never>;
+      briefs: Table<
+        BriefRow,
+        { job_id: string; kind: BriefKind; body: string; change_note?: string | null; file_id?: string | null },
+        never
+      >;
+      bids: Table<
+        BidRow,
+        Partial<Omit<BidRow, "job_id" | "vendor">> & { job_id: string; vendor: string },
+        Partial<Pick<BidRow, "vendor" | "director" | "status" | "currency" | "received_on" | "notes" | "file_id">>
+      >;
+      bid_lines: Table<
+        BidLineRow,
+        { bid_id: string; job_id: string; category: CostCategory; amount_net: number; note?: string | null },
+        { amount_net?: number; note?: string | null }
+      >;
+      agency_costs: Table<AgencyCostRow, { job_id: string; label: string; amount_net: number }, never>;
     };
     Views: { [_ in never]: never };
     Functions: {
@@ -104,6 +181,7 @@ export type Database = {
       job_role_of: { Args: { p_job_id: string }; Returns: JobRole | null };
       can_upload_kind: { Args: { p_job_id: string; p_kind: FileKind }; Returns: boolean };
       job_has_members: { Args: { p_job_id: string }; Returns: boolean };
+      can_see_costs: { Args: { p_job_id: string }; Returns: boolean };
     };
     Enums: {
       job_role: JobRole;
@@ -111,6 +189,9 @@ export type Database = {
       bidding_mode: BiddingMode;
       cost_approval: CostApproval;
       file_kind: FileKind;
+      brief_kind: BriefKind;
+      bid_status: BidStatus;
+      cost_category: CostCategory;
     };
     CompositeTypes: { [_ in never]: never };
   };
