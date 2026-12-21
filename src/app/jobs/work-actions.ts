@@ -63,7 +63,7 @@ export async function saveBrief(_prev: FormState, form: FormData): Promise<FormS
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form.", values: typed(form) };
 
-  const { data, error } = await supabase.from("briefs").insert(parsed.data).select("version").single();
+  const { data, error } = await supabase.from("briefs").insert({ ...parsed.data, body_source: "manual" }).select("version").single();
   if (error) return { error: dbError(error.message, { action: "saveBrief", user: profile.id }), values: typed(form) };
 
   revalidatePath(`/jobs/${parsed.data.job_id}/briefs`);

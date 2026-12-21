@@ -1,6 +1,7 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { BRIEF_TEXT_SYSTEM, briefTextPrompt } from "@/lib/briefs";
 import { SUMMARY_SYSTEM, summaryPrompt, treatmentSummarySchema, type TreatmentSummary } from "@/lib/treatments";
 
 // Claude runs on the server only. With no ANTHROPIC_API_KEY set the AI
@@ -69,5 +70,48 @@ export async function summarizeTreatmentPdf(input: {
     }
     console.error(JSON.stringify({ ai_error: "unknown", message: String(error) }));
     return { error: "Something went wrong writing the summary. Try again." };
+  }
+}
+
+export type BriefTextResult = { text: string } | { error: string };
+
+// Reads an uploaded brief PDF and writes it out as clean text, faithfully.
+export async function briefPdfToText(pdf: Uint8Array, kindLabel: string): Promise<BriefTextResult> {
+  if (!aiEnabled()) return { error: "AI reading is switched off on this site." };
+  if (pdf.byteLength > AI_MAX_PDF_BYTES) return { error: "That PDF is over 20 MB, too big to read automatically." };
+  try {
+    const response = await anthropic().beta.messages.create({
+      model: MODEL,
+      max_tokens: 12000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "low" },
+      system: BRIEF_TEXT_SYSTEM,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "document", source: { type: "base64", media_type: "application/pdf", data: Buffer.from(pdf).toString("base64") } },
+            { type: "text", text: briefTextPrompt(kindLabel) },
+          ],
+        },
+      ],
+    });
+    if (response.stop_reason === "refusal") return { error: "The text couldn't be read out of this file." };
+    const text = response.content
+      .filter((b) => b.type === "text")
+      .map((b) => (b as { text: string }).text)
+      .join("\n")
+      .trim();
+    if (!text) return { error: "No text came back from the file." };
+    return { text: text.slice(0, 20000) };
+  } catch (error) {
+    if (error instanceof Anthropic.RateLimitError) return { error: "The AI service is busy. Try again in a minute." };
+    if (error instanceof Anthropic.APIError) {
+      console.error(JSON.stringify({ ai_error: error.status, message: error.message, task: "brief_text" }));
+      return { error: "The file couldn't be read automatically." };
+    }
+    console.error(JSON.stringify({ ai_error: "unknown", message: String(error), task: "brief_text" }));
+    return { error: "The file couldn't be read automatically." };
   }
 }

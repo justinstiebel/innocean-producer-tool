@@ -279,6 +279,20 @@ set role authenticated;
 select pg_temp.check((select count(*) = 0 from public.buyouts), 'outsider sees no buyouts');
 reset role;
 
+-- Briefs as uploaded files ------------------------------------------------------------
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
+set role authenticated;
+select pg_temp.refused($$insert into public.briefs (job_id, kind, body) values ('11111111-1111-1111-1111-111111111111', 'production_brief', '')$$, 'a brief needs text or a file');
+insert into public.briefs (job_id, kind, body, file_id, body_source)
+select '11111111-1111-1111-1111-111111111111', 'production_brief', '', id, null from public.job_files where job_id = '11111111-1111-1111-1111-111111111111' limit 1;
+select pg_temp.check((select count(*) = 1 from public.briefs where kind = 'production_brief' and body = '' and file_id is not null), 'a brief version can be just the uploaded file');
+reset role;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false);
+set role authenticated;
+select pg_temp.check(public.can_upload_kind('11111111-1111-1111-1111-111111111111', 'client_brief'), 'account may upload the client brief');
+select pg_temp.check(not public.can_upload_kind('11111111-1111-1111-1111-111111111111', 'production_brief'), 'account may not upload the production brief');
+reset role;
+
 -- People directory and invites ------------------------------------------------------
 select pg_temp.check((select count(*) >= 5 from public.people where user_id is not null), 'everyone who signed in is in the directory');
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);

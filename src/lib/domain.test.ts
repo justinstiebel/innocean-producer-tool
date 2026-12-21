@@ -28,7 +28,7 @@ describe("permissions", () => {
 
   it("limits what creatives and accounts upload", () => {
     expect(uploadableKinds({ role: "creative", isAdmin: false })).toEqual(["creative_brief", "script"]);
-    expect(uploadableKinds({ role: "account", isAdmin: false })).toEqual([]);
+    expect(uploadableKinds({ role: "account", isAdmin: false })).toEqual(["client_brief"]);
     expect(uploadableKinds({ role: "producer", isAdmin: false })).toContain("bid");
   });
 });
