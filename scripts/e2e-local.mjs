@@ -292,6 +292,44 @@ ok("details and activity are folded; status change, upload and teammate are logg
   await p.goto(jobUrl);
 }
 
+// Phase 3: treatments and the client view.
+{
+  await p.selectOption('form:has(input[type="file"]) select', "treatment");
+  await p.setInputFiles('input[type="file"]', { name: "North treatment.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% treatment\n") });
+  await p.click('button:has-text("Upload")');
+  await p.waitForSelector("text=Uploaded North treatment.pdf");
+
+  await p.goto(`${jobUrl}/treatments`);
+  await p.fill('#add input[name="vendor"]', "North Films");
+  await p.selectOption('#add select[name="bid_id"]', { label: "North Films" });
+  await p.click('button:has-text("Add treatment")');
+  await p.waitForSelector("section >> text=North treatment.pdf");
+  // No API key locally: the manual route is offered instead of AI.
+  await p.waitForSelector("text=AI summaries can be switched on later");
+  assert.equal(await p.locator('button:has-text("Summarise with AI")').count(), 0);
+  await p.click('summary:has-text("Write the summary")');
+  await p.fill('input[name="logline"]', "A family drives to the coast at dawn, told in one take.");
+  await p.fill('textarea[name="approach"]', "Handheld, natural light, real family cast.");
+  await p.click('button[aria-label="Save summary"]');
+  await p.waitForSelector("text=Summary saved.");
+  await p.reload();
+  await p.waitForSelector(".logline >> text=A family drives to the coast at dawn");
+  await p.waitForSelector("text=Written by the team");
+  await shot(p, "12-treatments");
+  ok("a treatment is added and summarised by hand when AI is off");
+
+  await p.goto(`${jobUrl}/client`);
+  await p.waitForSelector(".option >> text=North Films");
+  await p.waitForSelector(".option >> text=A family drives to the coast at dawn");
+  await p.waitForSelector(".option >> text=Recommended by production");
+  await p.waitForSelector(".option >> text=€138,000");
+  assert.equal(await p.locator("text=What to check").count(), 0);
+  assert.equal(await p.locator("text=Agency producer travel").count(), 0);
+  await shot(p, "13-client-view");
+  ok("client view shows each option's idea and cost, without internal notes");
+  await p.goto(jobUrl);
+}
+
 const removeLast = await p.locator('li.person:has-text("Pia Producer") button:has-text("Remove")').first();
 await removeLast.click();
 await p.waitForURL(/error=team/);
@@ -323,6 +361,12 @@ ok("account person sees the job read-only, no upload, no team changes");
   assert.equal(await a.locator('section#production_brief textarea').count(), 0);
   assert.equal(await a.locator('section#client_brief textarea').count(), 1);
   ok("account sees bids read-only and can add the client brief only");
+  await a.goto(`${jobUrl}/client`);
+  await a.waitForSelector(".option >> text=North Films");
+  await a.goto(`${jobUrl}/treatments`);
+  await a.waitForSelector(".logline");
+  assert.equal(await a.locator('button:has-text("Add treatment")').count(), 0);
+  ok("account opens the client view and reads treatments, without editing");
 }
 
 const dlA = await account.context.request.get(`${APP}${href}`);

@@ -406,6 +406,15 @@ export function describeAudit(entry: Pick<AuditRow, "action" | "entity" | "detai
     return "updated a bid";
   }
 
+  if (entry.entity === "treatments") {
+    if (entry.action === "insert") return `added a treatment from ${str(d.vendor)}`;
+    if (entry.action === "delete") return `removed the treatment from ${str(d.vendor)}`;
+    const source = (d.summary_source as { to?: string } | undefined)?.to;
+    if (d.summary && source === "ai") return "had AI summarise a treatment";
+    if (d.summary) return "edited a treatment summary";
+    return "updated a treatment";
+  }
+
   if (entry.entity === "agency_costs") {
     if (entry.action === "insert") return `added agency cost "${str(d.label)}"`;
     if (entry.action === "delete") return `removed agency cost "${str(d.label)}"`;

@@ -134,6 +134,21 @@ export type BidLineRow = {
   note: string | null;
 };
 
+export type SummarySource = "ai" | "manual";
+
+export type TreatmentRow = {
+  id: string;
+  job_id: string;
+  file_id: string;
+  vendor: string;
+  bid_id: string | null;
+  summary: Json | null;
+  summary_source: SummarySource | null;
+  summarized_at: string | null;
+  created_by: string | null;
+  created_at: string;
+};
+
 export type AgencyCostRow = {
   id: string;
   job_id: string;
@@ -173,6 +188,11 @@ export type Database = {
         { amount_net?: number; note?: string | null }
       >;
       agency_costs: Table<AgencyCostRow, { job_id: string; label: string; amount_net: number }, never>;
+      treatments: Table<
+        TreatmentRow,
+        { job_id: string; file_id: string; vendor: string; bid_id?: string | null },
+        { vendor?: string; bid_id?: string | null; summary?: Json | null; summary_source?: SummarySource | null }
+      >;
     };
     Views: { [_ in never]: never };
     Functions: {
@@ -192,6 +212,7 @@ export type Database = {
       brief_kind: BriefKind;
       bid_status: BidStatus;
       cost_category: CostCategory;
+      summary_source: SummarySource;
     };
     CompositeTypes: { [_ in never]: never };
   };

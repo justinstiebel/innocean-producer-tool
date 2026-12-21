@@ -192,6 +192,39 @@ select pg_temp.check((select count(*) = 0 from public.briefs) and (select count(
 select pg_temp.refused($$insert into public.bids (job_id, vendor) values ('11111111-1111-1111-1111-111111111111', 'Sneaky')$$, 'outsider cannot add a bid');
 reset role;
 
+-- Phase 3: treatments ------------------------------------------------------------
+insert into storage.objects (bucket_id, name, metadata)
+values ('job-files', '11111111-1111-1111-1111-111111111111/t.pdf', '{"size": 4096, "mimetype": "application/pdf"}');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
+set role authenticated;
+insert into public.job_files (id, job_id, kind, name, storage_path, uploaded_by)
+values ('33333333-3333-3333-3333-333333333301', '11111111-1111-1111-1111-111111111111', 'treatment', 'North treatment.pdf', '11111111-1111-1111-1111-111111111111/t.pdf', auth.uid());
+insert into public.treatments (job_id, file_id, vendor, bid_id)
+values ('11111111-1111-1111-1111-111111111111', '33333333-3333-3333-3333-333333333301', 'North Films', '22222222-2222-2222-2222-222222222201');
+select pg_temp.check((select created_by = auth.uid() from public.treatments), 'producer adds a treatment');
+select pg_temp.refused($$insert into public.treatments (job_id, file_id, vendor) values ('11111111-1111-1111-1111-111111111111', (select id from public.job_files where kind = 'bid' limit 1), 'X')$$, 'only treatment files can be treatments');
+update public.treatments set summary = '{"logline": "A family drives to the coast at dawn."}', summary_source = 'ai';
+select pg_temp.check((select summarized_at is not null from public.treatments), 'saving a summary stamps the time');
+select pg_temp.refused($$update public.treatments set file_id = (select id from public.job_files where kind = 'bid' limit 1)$$, 'a treatment cannot switch files');
+select pg_temp.refused($$update public.treatments set summary = '[1,2]'$$, 'summary must be an object');
+reset role;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000d1', false);
+set role authenticated;
+select pg_temp.check((select count(*) = 1 from public.treatments), 'creative reads treatment summaries');
+select pg_temp.refused($$update public.treatments set summary = '{"logline": "x"}'$$, 'creative cannot change summaries');
+reset role;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false);
+set role authenticated;
+select pg_temp.refused($$insert into public.treatments (job_id, file_id, vendor) values ('11111111-1111-1111-1111-111111111111', '33333333-3333-3333-3333-333333333301', 'Again')$$, 'account cannot add treatments');
+reset role;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false);
+set role authenticated;
+select pg_temp.check((select count(*) = 0 from public.treatments), 'outsider sees no treatments');
+reset role;
+
 -- Outsider (allowed domain, not on the job) ------------------------------------
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false);
 set role authenticated;
