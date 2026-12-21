@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bottomLine, compareBids, sumLines } from "./costs";
+import { bottomLine, compareBids, foldFollowUps, sumLines } from "./costs";
 
 const bids = [
   { id: "a", vendor: "North", status: "received" as const, lines: { crew: 50000, equipment: 20000, post_production: 30000, production_fee: 12000, contingency: 5000 } },
@@ -77,5 +77,24 @@ describe("bottomLine", () => {
 describe("sumLines", () => {
   it("avoids float drift", () => {
     expect(sumLines({ crew: 0.1, talent: 0.2 })).toBe(0.3);
+  });
+});
+
+describe("foldFollowUps", () => {
+  it("adds follow-up lines to the main bid and drops the follow-up", () => {
+    const { bids, lines } = foldFollowUps(
+      [
+        { id: "m", status: "awarded", kind: "main", follows_bid_id: null },
+        { id: "f", status: "received", kind: "follow_up", follows_bid_id: "m" },
+        { id: "x", status: "declined", kind: "follow_up", follows_bid_id: "m" },
+      ],
+      [
+        { bid_id: "m", category: "talent", amount_net: 1000 },
+        { bid_id: "f", category: "talent", amount_net: 500 },
+        { bid_id: "x", category: "talent", amount_net: 9999 },
+      ],
+    );
+    expect(bids.map((b) => b.id)).toEqual(["m"]);
+    expect(lines.find((l) => l.bid_id === "m")?.amount_net).toBe(1500);
   });
 });

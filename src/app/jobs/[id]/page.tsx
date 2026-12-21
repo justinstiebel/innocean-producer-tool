@@ -31,7 +31,7 @@ import {
   personName,
   seesAllJobs,
 } from "@/lib/domain";
-import { bottomLine, compareBids, type BidInput } from "@/lib/costs";
+import { bottomLine, compareBids, foldFollowUps, type BidInput } from "@/lib/costs";
 import { formatWhen } from "@/lib/timings";
 import { buyoutStatus, todayIso } from "@/lib/buyouts";
 import type {
@@ -114,8 +114,7 @@ export default async function JobPage({
   const members = (membersData ?? []) as JobMemberRow[];
   const audit = (auditData ?? []) as AuditRow[];
   const briefs = (briefData ?? []) as { kind: BriefKind; version: number }[];
-  const bids = (bidData ?? []) as BidRow[];
-  const lines = (lineData ?? []) as BidLineRow[];
+  const { bids, lines } = foldFollowUps((bidData ?? []) as BidRow[], (lineData ?? []) as BidLineRow[]);
   const agencyCosts = (costData ?? []) as AgencyCostRow[];
   const next = ((nextData ?? []) as TimingRow[])[0];
   const treatments = (treatmentData ?? []) as { id: string; summary: unknown }[];

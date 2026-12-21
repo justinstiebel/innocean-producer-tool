@@ -125,10 +125,14 @@ export type BidRow = {
   received_on: string | null;
   notes: string | null;
   file_id: string | null;
+  kind: BidKind;
+  follows_bid_id: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
 };
+
+export type BidKind = "main" | "follow_up";
 
 export type BidLineRow = {
   bid_id: string;
@@ -204,9 +208,37 @@ export type BuyoutRow = {
   extension_terms: string | null;
   notes: string | null;
   file_id: string | null;
+  bid_id: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
+};
+
+export type BuyoutProposalRow = {
+  id: string;
+  job_id: string;
+  bid_id: string;
+  line: string;
+  verdict: "buyout" | "unsure";
+  reason: string | null;
+  kind: BuyoutKind;
+  name: string;
+  holder: string | null;
+  media: string[];
+  territories: string | null;
+  term_months: number | null;
+  starts_on: string | null;
+  ends_on: string | null;
+  fee: number | null;
+  renewal_terms: string | null;
+  replaces_buyout_id: string | null;
+  source: "ai" | "producer";
+  status: "proposed" | "accepted" | "rejected";
+  buyout_id: string | null;
+  decided_by: string | null;
+  decided_at: string | null;
+  created_by: string | null;
+  created_at: string;
 };
 
 type BuyoutWrite = {
@@ -222,6 +254,7 @@ type BuyoutWrite = {
   extension_terms?: string | null;
   notes?: string | null;
   file_id?: string | null;
+  bid_id?: string | null;
 };
 
 export type SummarySource = "ai" | "manual";
@@ -270,7 +303,7 @@ export type Database = {
       bids: Table<
         BidRow,
         Partial<Omit<BidRow, "job_id" | "vendor">> & { job_id: string; vendor: string },
-        Partial<Pick<BidRow, "vendor" | "director" | "executive_producer" | "status" | "currency" | "received_on" | "notes" | "file_id">>
+        Partial<Pick<BidRow, "vendor" | "director" | "executive_producer" | "status" | "currency" | "received_on" | "notes" | "file_id" | "kind" | "follows_bid_id">>
       >;
       bid_lines: Table<
         BidLineRow,
@@ -316,7 +349,12 @@ export type Database = {
         { full_name?: string | null; title?: string | null; company?: string | null; phone?: string | null }
       >;
       job_invites: Table<JobInviteRow, { job_id: string; person_id: string; role: JobRole }, { role?: JobRole }>;
-      buyouts: Table<BuyoutRow, BuyoutWrite & { job_id: string; name: string; starts_on: string }, BuyoutWrite>;
+      buyouts: Table<BuyoutRow, BuyoutWrite & { job_id: string; name: string; starts_on: string; bid_id: string }, BuyoutWrite>;
+      buyout_proposals: Table<
+        BuyoutProposalRow,
+        Omit<BuyoutProposalRow, "id" | "job_id" | "status" | "buyout_id" | "decided_by" | "decided_at" | "created_by" | "created_at">,
+        { status?: BuyoutProposalRow["status"]; buyout_id?: string | null }
+      >;
       treatments: Table<
         TreatmentRow,
         { job_id: string; file_id: string; vendor: string; bid_id?: string | null },

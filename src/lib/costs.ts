@@ -234,3 +234,22 @@ export function bottomLine(
     difference: budgetTarget != null ? round2(budgetTarget - total) : null,
   };
 }
+
+// Follow-up bids add to the main bid they follow. For totals, fold their
+// lines into the main bid's lines (declined follow-ups don't count) and drop
+// them from the list so they never compete as an option of their own.
+export function foldFollowUps<B extends { id: string; kind?: string | null; follows_bid_id?: string | null; status: string }, L extends { bid_id: string; category: CostCategory; amount_net: number }>(
+  bids: B[],
+  lines: L[],
+): { bids: B[]; lines: L[] } {
+  const parentOf = new Map<string, string>();
+  for (const b of bids) if (b.kind === "follow_up" && b.follows_bid_id && b.status !== "declined") parentOf.set(b.id, b.follows_bid_id);
+  const merged = new Map<string, L>();
+  for (const l of lines) {
+    const bidId = parentOf.get(l.bid_id) ?? l.bid_id;
+    const key = `${bidId}:${l.category}`;
+    const prev = merged.get(key);
+    merged.set(key, { ...l, bid_id: bidId, amount_net: Number(prev?.amount_net ?? 0) + Number(l.amount_net) });
+  }
+  return { bids: bids.filter((b) => b.kind !== "follow_up"), lines: [...merged.values()] };
+}

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Calculator, ChevronRight, Columns3, FileText, Lock, ReceiptText } from "lucide-react";
+import { BadgeCheck, Calculator, ChevronRight, Columns3, CornerDownRight, FileText, Lock, ReceiptText } from "lucide-react";
 import { NewBidForm } from "@/components/BidForms";
 import { BottomLine } from "@/components/BottomLine";
 import { Section } from "@/components/Section";
@@ -36,16 +36,25 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
     );
   }
 
-  const [{ data: bidData }, { data: lineData }, { data: costData }] = await Promise.all([
+  const [{ data: bidData }, { data: lineData }, { data: costData }, { data: propData }] = await Promise.all([
     supabase.from("bids").select("*").eq("job_id", id).order("created_at"),
     supabase.from("bid_lines").select("*").eq("job_id", id),
     supabase.from("agency_costs").select("*").eq("job_id", id).order("created_at"),
+    supabase.from("buyout_proposals").select("bid_id").eq("job_id", id).eq("status", "proposed"),
   ]);
-  const bids = (bidData ?? []) as BidRow[];
+  const allBids = (bidData ?? []) as BidRow[];
+  // Follow-up bids add to the main bid they follow; they don't compete with it.
+  const bids = allBids.filter((b) => b.kind !== "follow_up");
+  const followUps = allBids.filter((b) => b.kind === "follow_up");
+  const toCheck = new Map<string, number>();
+  for (const p of (propData ?? []) as { bid_id: string }[]) toCheck.set(p.bid_id, (toCheck.get(p.bid_id) ?? 0) + 1);
   const lines = (lineData ?? []) as BidLineRow[];
   const agencyCosts = (costData ?? []) as AgencyCostRow[];
   const editable = canEditJob(viewer);
   const money = (n: number | null) => formatMoney(n, job.currency);
+  const bidTotal = (bidId: string) => lines.filter((l) => l.bid_id === bidId).reduce((a, l) => a + Number(l.amount_net), 0);
+  const followUpsOf = (bidId: string) => followUps.filter((f) => f.follows_bid_id === bidId);
+  const followUpTotal = (bidId: string) => followUpsOf(bidId).filter((f) => f.status !== "declined").reduce((a, f) => a + bidTotal(f.id), 0);
 
   const inputs: BidInput[] = bids.map((b) => ({
     id: b.id,
@@ -78,7 +87,7 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
           id="bids"
           icon={ReceiptText}
           title="Bids"
-          description="One entry per production company. Open a bid to enter its costs line by line."
+          description="One entry per production company, with any follow-up bids under it. Open a bid to enter its costs and find its buyouts."
           aside={<span className="faint small">{bids.length} {bids.length === 1 ? "bid" : "bids"}</span>}
         >
           <div className="section-body stack">
@@ -87,7 +96,8 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
                 {bids.map((b) => {
                   const s = summary.get(b.id)!;
                   return (
-                    <li key={b.id} className="bid-row">
+                    <li key={b.id}>
+                    <div className="bid-row">
                       <span>
                         <Link href={`/jobs/${job.id}/bids/${b.id}`}>{b.vendor}</Link>
                         <span className="sub">
@@ -106,11 +116,37 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
                           )}
                         </span>
                       </span>
-                      <span className="tag">{BID_STATUS_LABELS[b.status]}</span>
+                      <span className="row" style={{ gap: 6 }}>
+                        {(toCheck.get(b.id) ?? 0) > 0 && (
+                          <Link href={`/jobs/${job.id}/bids/${b.id}#buyouts`} className="tag tone-warn">
+                            <BadgeCheck size={12} aria-hidden="true" /> {toCheck.get(b.id)} buyout {toCheck.get(b.id) === 1 ? "line" : "lines"} to check
+                          </Link>
+                        )}
+                        <span className="tag">{BID_STATUS_LABELS[b.status]}</span>
+                      </span>
                       <span className="money">
                         {s.total > 0 ? money(s.total) : <span className="faint">No costs yet</span>}
                         <ChevronRight size={14} aria-hidden="true" className="faint" style={{ marginLeft: 6, verticalAlign: "-2px" }} />
                       </span>
+                    </div>
+                    {followUpsOf(b.id).map((f) => (
+                      <div key={f.id} className="bid-row follow-up">
+                        <span>
+                          <CornerDownRight size={14} aria-hidden="true" className="faint" style={{ marginRight: 6, verticalAlign: "-2px" }} />
+                          <Link href={`/jobs/${job.id}/bids/${f.id}`}>Follow-up from {f.vendor}</Link>
+                          <span className="sub">{[f.received_on && `received ${f.received_on}`, f.notes?.slice(0, 80)].filter(Boolean).join(" · ") || "Adds to the bid above"}</span>
+                        </span>
+                        <span className="row" style={{ gap: 6 }}>
+                          {(toCheck.get(f.id) ?? 0) > 0 && (
+                            <Link href={`/jobs/${job.id}/bids/${f.id}#buyouts`} className="tag tone-warn">
+                              <BadgeCheck size={12} aria-hidden="true" /> {toCheck.get(f.id)} to check
+                            </Link>
+                          )}
+                          <span className="tag">{BID_STATUS_LABELS[f.status]}</span>
+                        </span>
+                        <span className="money">+{money(bidTotal(f.id))}</span>
+                      </div>
+                    ))}
                     </li>
                   );
                 })}
@@ -120,7 +156,7 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
             )}
             {editable && (
               <div className="inset">
-                <NewBidForm jobId={job.id} currency={job.currency} />
+                <NewBidForm jobId={job.id} currency={job.currency} mainBids={bids.map((b) => ({ id: b.id, name: b.vendor }))} />
               </div>
             )}
           </div>
@@ -238,7 +274,7 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
               currency={job.currency}
               budget={job.budget_target_net}
               editable={editable}
-              options={withCosts.filter((s) => s.status !== "declined").map((s) => ({ id: s.id, vendor: s.vendor, total: s.total, awarded: s.status === "awarded", lowest: s.lowestTotal }))}
+              options={withCosts.filter((s) => s.status !== "declined").map((s) => ({ id: s.id, vendor: s.vendor, total: s.total + followUpTotal(s.id), followUps: followUpTotal(s.id), awarded: s.status === "awarded", lowest: s.lowestTotal }))}
               costs={agencyCosts.map((c) => ({ id: c.id, label: c.label, amount: Number(c.amount_net) }))}
             />
           </div>

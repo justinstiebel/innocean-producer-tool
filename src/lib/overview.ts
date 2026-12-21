@@ -19,6 +19,7 @@ export type JobFacts = {
   briefs: number;
   treatments: number;
   buyoutsDue: number;
+  buyoutsToCheck?: number;
   createdAt: string;
 };
 
@@ -42,6 +43,7 @@ export function flagsFor(f: JobFacts): Flag[] {
   if (f.status === "bidding" && f.bids === 0) flags.push({ tone: "warn", text: "Bidding, but no bids in yet" });
   if ((f.status === "awarded" || f.status === "in_production") && !f.awarded) flags.push({ tone: "warn", text: "No bid marked as awarded" });
   if ((f.status === "awarded" || f.status === "in_production") && !f.nextDate) flags.push({ tone: "warn", text: "No dates ahead in the timings" });
+  if ((f.buyoutsToCheck ?? 0) > 0) flags.push({ tone: "warn", text: `${f.buyoutsToCheck} buyout ${f.buyoutsToCheck === 1 ? "line" : "lines"} from bids to check` });
   if (f.buyoutsDue > 0) flags.push({ tone: "bad", text: `${f.buyoutsDue} ${f.buyoutsDue === 1 ? "buyout runs" : "buyouts run"} out within 30 days` });
   return flags;
 }

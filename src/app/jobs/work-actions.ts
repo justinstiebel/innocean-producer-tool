@@ -2,7 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { z } from "zod";
+import { aiEnabled } from "@/lib/ai";
+import { runBuyoutScan } from "@/lib/buyout-scan-run";
 import { parseAmount } from "@/lib/domain";
 import { BID_STATUSES, BRIEF_KINDS, COST_CATEGORIES } from "@/lib/costs";
 import { TOO_FAST, dbError, signedInWriter, typed, uuid, type FormState } from "@/lib/action-helpers";
@@ -88,7 +91,19 @@ const bidSchema = z.object({
     .refine((s) => s === null || /^\d{4}-\d{2}-\d{2}$/.test(s), "Pick a date."),
   notes: optional(4000),
   file_id: optionalId,
-});
+  kind: z.enum(["main", "follow_up"]).default("main"),
+  follows_bid_id: optionalId,
+}).refine((b) => b.kind === "main" || b.follows_bid_id, { message: "Pick the bid this one follows up.", path: ["follows_bid_id"] })
+  .transform((b) => ({ ...b, follows_bid_id: b.kind === "main" ? null : b.follows_bid_id }));
+
+// When a bid file arrives, read it for buyouts once the page has answered.
+function scanLater(supabase: Awaited<ReturnType<typeof signedInWriter>>["supabase"], bidId: string) {
+  if (!aiEnabled()) return;
+  after(async () => {
+    const result = await runBuyoutScan(supabase, bidId);
+    if ("error" in result) console.error(JSON.stringify({ ai_error: "buyout_scan_after", bid: bidId, message: result.error }));
+  });
+}
 
 function readBid(form: FormData) {
   return bidSchema.safeParse({
@@ -100,6 +115,8 @@ function readBid(form: FormData) {
     received_on: str(form, "received_on"),
     notes: str(form, "notes"),
     file_id: str(form, "file_id"),
+    kind: str(form, "kind") || undefined,
+    follows_bid_id: str(form, "follows_bid_id"),
   });
 }
 
@@ -128,7 +145,11 @@ export async function createBid(_prev: FormState, form: FormData): Promise<FormS
     .insert({ ...parsed.data, job_id: jobId.data })
     .select("id")
     .single();
-  if (error) return { error: dbError(error.message, { action: "createBid", user: profile.id }), values: typed(form) };
+  if (error) {
+    if (/follow-up bid must follow/i.test(error.message)) return { error: "Pick the main bid this one follows up.", values: typed(form) };
+    return { error: dbError(error.message, { action: "createBid", user: profile.id }), values: typed(form) };
+  }
+  if (parsed.data.file_id) scanLater(supabase, data.id);
 
   revalidatePath(`/jobs/${jobId.data}/bids`);
   redirect(`/jobs/${jobId.data}/bids/${data.id}`);
@@ -158,9 +179,14 @@ export async function updateBid(_prev: FormState, form: FormData): Promise<FormS
     if (error) return { error: dbError(error.message, ctx), values: typed(form) };
   }
 
+  const { data: before } = await supabase.from("bids").select("file_id").eq("id", bidId.data).maybeSingle();
   const { data, error } = await supabase.from("bids").update(parsed.data).eq("id", bidId.data).select("id");
-  if (error) return { error: dbError(error.message, ctx), values: typed(form) };
+  if (error) {
+    if (/follow-up bid must follow/i.test(error.message)) return { error: "Pick the main bid this one follows up.", values: typed(form) };
+    return { error: dbError(error.message, ctx), values: typed(form) };
+  }
   if (!data?.length) return { error: "You don't have permission to change this bid." };
+  const newFile = Boolean(parsed.data.file_id) && parsed.data.file_id !== (before as { file_id: string | null } | null)?.file_id;
 
   // Replace the cost lines with what's in the grid.
   const del = await supabase.from("bid_lines").delete().eq("bid_id", bidId.data);
@@ -172,8 +198,9 @@ export async function updateBid(_prev: FormState, form: FormData): Promise<FormS
     if (ins.error) return { error: dbError(ins.error.message, ctx), values: typed(form) };
   }
 
+  if (newFile) scanLater(supabase, bidId.data);
   revalidatePath(`/jobs/${jobId.data}`, "layout");
-  return { ok: "Bid saved." };
+  return { ok: newFile && aiEnabled() ? "Bid saved. Reading the new file for buyouts now; refresh in a minute to see them." : "Bid saved." };
 }
 
 export async function deleteBid(form: FormData): Promise<void> {

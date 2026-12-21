@@ -41,6 +41,31 @@ function useBidUpload(jobId: string, action: (fd: FormData) => void) {
   return { submit, uploading, uploadError, fileInput };
 }
 
+// Main bid, or a follow-up that adds to one (extra shoot day, more usage).
+function KindFields({ mainBids, kind, follows }: { mainBids: FileOption[]; kind: string; follows: string }) {
+  const [current, setCurrent] = useState(kind);
+  if (!mainBids.length) return <input type="hidden" name="kind" value="main" />;
+  return (
+    <>
+      <label style={{ flex: "1 1 150px" }}>
+        Type
+        <select name="kind" value={current} onChange={(e) => setCurrent(e.target.value)}>
+          <option value="main">Main bid</option>
+          <option value="follow_up">Follow-up bid</option>
+        </select>
+      </label>
+      {current === "follow_up" && (
+        <label style={{ flex: "2 1 200px" }}>
+          Follows up
+          <select name="follows_bid_id" defaultValue={follows || mainBids[0]?.id} required>
+            {mainBids.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        </label>
+      )}
+    </>
+  );
+}
+
 function Messages({ state }: { state: FormState }) {
   return (
     <>
@@ -50,7 +75,7 @@ function Messages({ state }: { state: FormState }) {
   );
 }
 
-export function NewBidForm({ jobId, currency }: { jobId: string; currency: string }) {
+export function NewBidForm({ jobId, currency, mainBids = [] }: { jobId: string; currency: string; mainBids?: FileOption[] }) {
   const [state, action, pending] = useActionState<FormState, FormData>(createBid, {});
   const { submit, uploading, uploadError, fileInput } = useBidUpload(jobId, action);
   const v = (k: string, d = "") => state.values?.[k] ?? d;
@@ -73,6 +98,7 @@ export function NewBidForm({ jobId, currency }: { jobId: string; currency: strin
         </label>
       </div>
       <div className="row" style={{ alignItems: "flex-end" }}>
+        <KindFields mainBids={mainBids} kind={v("kind", "main")} follows={v("follows_bid_id")} />
         <label style={{ flex: "1 1 150px" }}>
           Received
           <input name="received_on" type="date" defaultValue={v("received_on")} />
@@ -99,7 +125,9 @@ export function BidEditForm({
   lines,
   files,
   readOnly,
+  mainBids = [],
 }: {
+  mainBids?: FileOption[];
   bid: BidRow;
   lines: Partial<Record<CostCategory, Line>>;
   files: FileOption[];
@@ -153,6 +181,7 @@ export function BidEditForm({
             Received
             <input name="received_on" type="date" defaultValue={v("received_on", bid.received_on ?? "")} />
           </label>
+          <KindFields mainBids={mainBids} kind={v("kind", bid.kind)} follows={v("follows_bid_id", bid.follows_bid_id ?? "")} />
           <label style={{ flex: "0 1 110px" }}>
             Currency
             <input name="currency" maxLength={3} defaultValue={v("currency", bid.currency)} />

@@ -19,6 +19,7 @@ export type BuyoutDefaults = {
   extension_terms?: string;
   notes?: string;
   file_id?: string;
+  months?: string;
 };
 
 export function BuyoutForm({
@@ -26,23 +27,29 @@ export function BuyoutForm({
   currency,
   contracts = [],
   defaults = {},
+  proposalId,
 }: {
   jobId: string;
   currency: string;
   contracts?: { id: string; name: string }[];
   defaults?: BuyoutDefaults;
+  /** Accepting a suggestion from a bid. */
+  proposalId?: string;
 }) {
   const [state, action] = useActionState<FormState, FormData>(saveBuyout, {});
   const v = (k: Exclude<keyof BuyoutDefaults, "media">, d = "") => state.values?.[k] ?? defaults[k] ?? d;
-  const editing = Boolean(defaults.id);
-  const [period, setPeriod] = useState(state.values?.period ?? (editing ? (defaults.ends_on ? "date" : "none") : "months"));
-  const prefix = defaults.id ? `b-${defaults.id.slice(0, 8)}-` : "new-b-";
+  const editing = Boolean(defaults.id) && !proposalId;
+  const [period, setPeriod] = useState(
+    state.values?.period ?? (defaults.ends_on ? "date" : editing ? "none" : "months"),
+  );
+  const prefix = proposalId ? `p-${proposalId.slice(0, 8)}-` : defaults.id ? `b-${defaults.id.slice(0, 8)}-` : "new-b-";
   const media = new Set(defaults.media ?? []);
 
   return (
     <form action={action} className="stack-sm">
       <input type="hidden" name="job_id" value={jobId} />
-      {defaults.id && <input type="hidden" name="id" value={defaults.id} />}
+      {defaults.id && !proposalId && <input type="hidden" name="id" value={defaults.id} />}
+      {proposalId && <input type="hidden" name="proposal_id" value={proposalId} />}
       <div className="row" style={{ alignItems: "flex-end" }}>
         <label style={{ flex: "3 1 220px" }}>
           Who or what
@@ -91,7 +98,7 @@ export function BuyoutForm({
         {period === "months" && (
           <label style={{ flex: "1 1 110px" }}>
             Months
-            <input name="months" type="number" min={1} max={240} step={1} required defaultValue={state.values?.months ?? "12"} />
+            <input name="months" type="number" min={1} max={240} step={1} required defaultValue={state.values?.months ?? defaults.months ?? "12"} />
           </label>
         )}
         {period === "date" && (
@@ -128,7 +135,11 @@ export function BuyoutForm({
         <textarea name="notes" rows={2} maxLength={2000} defaultValue={v("notes")} />
       </label>
       <div className="row">
-        <PrimaryButton label={editing ? "Save changes" : "Add buyout"} win={editing ? "Updated" : "Rights logged"} pendingLabel="Saving…" />
+        <PrimaryButton
+          label={proposalId ? "Accept into the tracker" : editing ? "Save changes" : "Add buyout"}
+          win={editing ? "Updated" : "Rights logged"}
+          pendingLabel="Saving…"
+        />
       </div>
       {state.error && <p className="notice error" role="alert">{state.error}</p>}
       {state.ok && <p className="notice ok" role="status">{state.ok}</p>}

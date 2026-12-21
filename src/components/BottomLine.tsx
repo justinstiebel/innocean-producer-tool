@@ -6,7 +6,7 @@ import { addAgencyCost, deleteAgencyCost, updateAgencyCost } from "@/app/jobs/wo
 import type { FormState } from "@/lib/action-helpers";
 import { formatMoney, parseAmount } from "@/lib/domain";
 
-type Option = { id: string; vendor: string; total: number; awarded: boolean; lowest: boolean };
+type Option = { id: string; vendor: string; total: number; followUps?: number; awarded: boolean; lowest: boolean };
 type Cost = { id: string; label: string; amount: number };
 
 // Suggestions for the agency's own costs; a click fills the description.
@@ -74,7 +74,7 @@ export function BottomLine({
 
       {(basis || costs.length > 0) ? (
         <div className="bottom-line">
-          <div><span>Production · {basis ? label(basis) : "No bid yet"}</span><span className="money">{money(production)}</span></div>
+          <div><span>Production · {basis ? label(basis) : "No bid yet"}{basis?.followUps ? <span className="faint"> incl. {money(basis.followUps)} in follow-ups</span> : null}</span><span className="money">{money(production)}</span></div>
           <div><span>Agency own costs</span><span className="money">{money(agency)}</span></div>
           <div className="grand"><span>Total</span><span className="money">{money(total)}</span></div>
           {difference != null && (
