@@ -3,6 +3,7 @@ import { cleanTurns } from "@/lib/assistant";
 import { loadJobContext } from "@/lib/job-context";
 import { logAiCall } from "@/lib/job-state";
 import { hit } from "@/lib/rate-limit";
+import { textResponse } from "@/lib/ai-stream";
 import { createClient } from "@/lib/supabase/server";
 
 // "Ask this job": streams the assistant's answer as plain text. The job file
@@ -43,27 +44,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (aiFake()) {
     return new Response(`Test answer about ${ctx.job.title}: ${turns[turns.length - 1].content.slice(0, 80)}`, { headers: { "Content-Type": "text/plain; charset=utf-8" } });
   }
-  const stream = askJob(ctx.dossier, turns);
-  const encoder = new TextEncoder();
-  const out = new ReadableStream<Uint8Array>({
-    start(controller) {
-      stream.on("text", (delta) => controller.enqueue(encoder.encode(delta)));
-      stream
-        .finalMessage()
-        .then(async (message) => {
-          if (message.stop_reason === "refusal") controller.enqueue(encoder.encode("\n\n(The assistant couldn't answer that one.)"));
-          await logAiCall(supabase, user.id, id, "ask", message.usage);
-          controller.close();
-        })
-        .catch((error: unknown) => {
-          console.error(JSON.stringify({ ai_error: "ask", message: String(error) }));
-          controller.enqueue(encoder.encode("\n\n(The assistant didn't answer. Try again in a minute.)"));
-          controller.close();
-        });
-    },
-    cancel() {
-      stream.abort();
-    },
-  });
-  return new Response(out, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+  return textResponse(askJob(ctx.dossier, turns), (usage) => logAiCall(supabase, user.id, id, "ask", usage));
 }

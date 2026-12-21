@@ -660,14 +660,22 @@ ok("account person can open job files");
   }
   assert.ok(acc.is_head && !acc.is_admin);
   await a.goto(`${APP}/overview`);
-  await a.waitForSelector("h1 >> text=All jobs at a glance");
-  await a.waitForSelector(`.board-job >> text=${jobNumber}`);
-  await a.waitForSelector(`.producer-load >> text=${fullNames.producer}`);
-  await a.waitForSelector('a.nav-item:has-text("All jobs at a glance")');
+  await a.waitForSelector("h1 >> text=Production overview");
+  await a.waitForSelector(".portfolio-headline");
+  await a.waitForSelector(`.portfolio >> text=${jobNumber}`, { state: "attached" });
+  await a.waitForSelector(`.team-grid >> text=${fullNames.producer}`);
+  await a.waitForSelector('a.nav-item:has-text("Production overview")');
+  if (process.env.AI_FAKE === "1") {
+    await a.click(".ask-fab");
+    await a.fill("#ask-panel textarea", "Who has room?");
+    await a.keyboard.press("Enter");
+    await a.waitForSelector("#ask-panel .ask-turn.assistant >> text=Test answer about");
+    await a.keyboard.press("Escape");
+  }
   assert.equal(await a.locator('a.nav-item:has-text("Admin")').count(), 0);
   await shot(a, "17-overview");
   await admin.from("profiles").update({ is_head: false }).eq("id", (await admin.from("profiles").select("id").eq("email", users.account).single()).data.id);
-  ok("admin makes someone Head of Production; they see every job on one board");
+  ok("admin makes someone Head of Production; they see what needs them, what is coming, and the team");
 
   await admin.from("profiles").update({ is_admin: false }).eq("id", me.id);
   await a.goto(`${APP}/admin`);
