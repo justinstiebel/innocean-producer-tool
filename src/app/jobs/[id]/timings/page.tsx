@@ -2,7 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Import, MapPin, PencilLine, Plus, Send, Trash2, Users } from "lucide-react";
 import { Accordion, Section } from "@/components/Section";
-import { ImportCalendarForm, TimingForm } from "@/components/TimingForm";
+import { ImportCalendarForm, TimingForm, type TimingDefaults } from "@/components/TimingForm";
+import { CalendarCreate } from "@/components/CalendarCreate";
+import { compareTimings } from "@/lib/timing-compare";
 import { requireUser } from "@/lib/session";
 import { canEditJob, personName, seesAllJobs } from "@/lib/domain";
 import {
@@ -26,7 +28,7 @@ import { deleteTiming } from "../../timing-actions";
 
 export const instant = false;
 
-type View = "month" | "week" | "list";
+type View = "month" | "week" | "list" | "compare";
 const AGENCY = "agency";
 
 export default async function TimingsPage({
@@ -72,7 +74,7 @@ export default async function TimingsPage({
   const isPast = (t: TimingRow) => (t.ends_at ?? t.starts_at) < now;
   const next = timings.find((t) => !isPast(t));
 
-  const view: View = sp.view === "week" || sp.view === "list" ? sp.view : "month";
+  const view: View = sp.view === "week" || sp.view === "list" || sp.view === "compare" ? sp.view : "month";
   const anchor = next ? utcToZoned(next.starts_at).slice(0, 10) : today;
   const at =
     view === "month"
@@ -103,7 +105,7 @@ export default async function TimingsPage({
   const pill = (t: TimingRow, day: string) => {
     const first = daysCovered(t.starts_at, t.ends_at, t.all_day)[0] === day;
     return (
-      <Link key={t.id} href={`${href({ view: "list", at: null })}#t-${t.id}`} className={`cal-pill ${tone(t.source)}${isPast(t) ? " past" : ""}`} title={`${t.title} · ${formatWhen(t.starts_at, t.ends_at, t.all_day)}${t.source ? ` · ${t.source}` : ""}`}>
+      <Link key={t.id} data-timing={t.id} href={`${href({ view: "list", at: null })}#t-${t.id}`} className={`cal-pill ${tone(t.source)}${isPast(t) ? " past" : ""}`} title={`${t.title} · ${formatWhen(t.starts_at, t.ends_at, t.all_day)}${t.source ? ` · ${t.source}` : ""}`}>
         {!t.all_day && first && <span className="cal-time">{timeLabel(t.starts_at)}</span>}
         <span className="cal-title">{t.title}</span>
       </Link>
@@ -136,6 +138,9 @@ export default async function TimingsPage({
       source: t.source ?? "",
     };
   };
+
+  const existing: Record<string, TimingDefaults> = editable ? Object.fromEntries(all.map((t) => [t.id, defaultsFor(t)])) : {};
+  const compare = compareTimings(all.map((t) => ({ id: t.id, kind: t.kind, title: t.title, starts_at: t.starts_at, ends_at: t.ends_at, all_day: t.all_day, source: t.source })));
 
   const icsHref = `/jobs/${job.id}/timings/ics${who !== "all" ? `?who=${encodeURIComponent(who)}` : ""}`;
 
@@ -170,15 +175,15 @@ export default async function TimingsPage({
 
       <div className="cal-toolbar">
         <nav className="segmented-links" aria-label="View">
-          {(["month", "week", "list"] as const).map((v) => (
+          {(["month", "week", "list", ...(sources.length ? (["compare"] as const) : [])] as View[]).map((v) => (
             <Link key={v} href={href({ view: v })} aria-current={v === view ? "page" : undefined}>
-              {v === "month" ? "Month" : v === "week" ? "Week" : "List"}
+              {v === "month" ? "Month" : v === "week" ? "Week" : v === "list" ? "List" : "Compare"}
             </Link>
           ))}
         </nav>
         {(sources.length > 0 || who !== "all") && (
           <nav className="cal-filter" aria-label="Whose dates">
-            <Link href={href({ who: "all" })} aria-current={who === "all" ? "page" : undefined}>Everyone</Link>
+            <Link href={href({ who: "all" })} aria-current={who === "all" ? "page" : undefined}>Merged</Link>
             <Link href={href({ who: AGENCY })} aria-current={who === AGENCY ? "page" : undefined}>
               <span className="dot src-agency" aria-hidden="true" /> Agency
             </Link>
@@ -189,7 +194,7 @@ export default async function TimingsPage({
             ))}
           </nav>
         )}
-        {view !== "list" && (
+        {(view === "month" || view === "week") && (
           <div className="cal-nav">
             <Link className="button icon-only quiet" aria-label="Earlier" href={href({ at: view === "month" ? shiftMonth(at, -1) : shiftDay(at, -7) })}>
               <ChevronLeft size={16} aria-hidden="true" />
@@ -203,6 +208,11 @@ export default async function TimingsPage({
         )}
       </div>
 
+      {(view === "month" || view === "week") && editable && (
+        <p className="faint small cal-hint">Click a day to add a date, or drag across days for a shoot or a run of days. Click a date to change it.</p>
+      )}
+
+      <CalendarCreate jobId={job.id} editable={editable && (view === "month" || view === "week")} team={team} vendors={vendorNames} existing={existing} back={href({})}>
       {view === "month" && (
         <div className="cal-month" role="table" aria-label={monthLabel(at)}>
           <div className="cal-row cal-head" role="row">
@@ -214,7 +224,7 @@ export default async function TimingsPage({
                 const items = byDay.get(day) ?? [];
                 const out = day.slice(0, 7) !== at;
                 return (
-                  <div key={day} role="cell" className={`cal-day${out ? " out" : ""}${day === today ? " today" : ""}`}>
+                  <div key={day} role="cell" data-day={day} className={`cal-day${out ? " out" : ""}${day === today ? " today" : ""}`}>
                     <Link className="cal-date" href={href({ view: "week", at: day })} aria-label={`Week of ${dayLabel(day, "long")}`}>
                       {Number(day.slice(8))}
                     </Link>
@@ -235,13 +245,18 @@ export default async function TimingsPage({
           {weekDays(at).map((day) => {
             const items = byDay.get(day) ?? [];
             return (
-              <div key={day} className={`cal-wday${day === today ? " today" : ""}`}>
+              <div key={day} data-day={day} className={`cal-wday${day === today ? " today" : ""}`}>
                 <div className="cal-wday-head">{dayLabel(day, "long")}</div>
                 {items.length ? items.map((t) => pill(t, day)) : <span className="faint small">–</span>}
               </div>
             );
           })}
         </div>
+      )}
+      </CalendarCreate>
+
+      {view === "compare" && (
+        <CompareView rows={compare.rows} vendors={compare.vendors} jobId={job.id} />
       )}
 
       {view === "list" &&
@@ -315,7 +330,7 @@ export default async function TimingsPage({
           ))
         ))}
 
-      {view !== "list" && timings.length === 0 && (
+      {(view === "month" || view === "week") && timings.length === 0 && !editable && (
         <p className="muted">{editable ? "No dates yet. Add the first one below, or import a vendor's calendar." : "No dates yet."}</p>
       )}
 
@@ -340,6 +355,56 @@ export default async function TimingsPage({
           so it goes out from you. After a change, send it again and calendars update the same meeting.
         </p>
       )}
+    </div>
+  );
+}
+
+function CompareView({ rows, vendors, jobId }: { rows: ReturnType<typeof compareTimings>["rows"]; vendors: string[]; jobId: string }) {
+  if (!vendors.length) return <p className="muted">Import a vendor&apos;s calendar to compare it with your timing.</p>;
+  const moved = rows.filter((r) => r.agency && Object.values(r.vendors).some((v) => v && v.shift)).length;
+  const missing = rows.filter((r) => r.agency && Object.values(r.vendors).some((v) => !v)).length;
+  return (
+    <div className="stack">
+      <p className="compare-summary">
+        {moved ? `${moved} ${moved === 1 ? "date has" : "dates have"} moved against your timing` : "Every matched date is where you planned it"}
+        {missing ? `, ${missing} ${missing === 1 ? "is" : "are"} missing from a vendor's timing` : ""}.
+      </p>
+      <div className="table-wrap">
+        <table className="rev-table compare-table">
+          <thead>
+            <tr>
+              <th>Milestone</th>
+              <th>Your timing</th>
+              {vendors.map((v) => <th key={v}>{v}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={r.agency?.id ?? `extra-${i}`} className={r.agency ? undefined : "extra"}>
+                <td>
+                  <strong>{r.label}</strong>
+                  <div className="faint small">{TIMING_KIND_LABELS[r.kind as keyof typeof TIMING_KIND_LABELS] ?? r.kind}{r.agency ? "" : " · only in a vendor's timing"}</div>
+                </td>
+                <td>{r.agency ? formatWhen(r.agency.starts_at, r.agency.ends_at, Boolean(r.agency.all_day)) : <span className="faint">–</span>}</td>
+                {vendors.map((v) => {
+                  const m = r.vendors[v];
+                  if (!m) return <td key={v} className="faint">{r.agency ? "Not in their timing" : "–"}</td>;
+                  const tone = m.shift == null ? "" : m.shift > 0 ? "late" : m.shift < 0 ? "early" : "same";
+                  return (
+                    <td key={v} className={`shift-${tone}`}>
+                      <Link href={`/jobs/${jobId}/timings?view=list#t-${m.date.id}`}>{formatWhen(m.date.starts_at, m.date.ends_at, Boolean(m.date.all_day))}</Link>
+                      {m.shift != null && (
+                        <div className="small shift">{m.shift === 0 ? "Same day" : m.shift > 0 ? `${m.shift} ${m.shift === 1 ? "day" : "days"} later` : `${-m.shift} ${m.shift === -1 ? "day" : "days"} earlier`}</div>
+                      )}
+                      {m.date.title !== r.label && <div className="faint small">“{m.date.title}”</div>}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

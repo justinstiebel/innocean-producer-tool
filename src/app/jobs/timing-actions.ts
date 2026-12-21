@@ -101,7 +101,9 @@ export async function deleteTiming(form: FormData): Promise<void> {
   const { error } = await supabase.from("timings").delete().eq("id", id.data);
   if (error) dbError(error.message, { action: "deleteTiming", user: profile.id });
   revalidatePath(`/jobs/${jobId.data}`, "layout");
-  redirect(`/jobs/${jobId.data}/timings?view=list`);
+  // Back to the view it was removed from, if that was this job's timings.
+  const back = str(form, "back") ?? "";
+  redirect(back.startsWith(`/jobs/${jobId.data}/timings`) && !back.includes("//") ? back : `/jobs/${jobId.data}/timings?view=list`);
 }
 
 // A vendor's calendar file, read into the job's timings under the vendor's

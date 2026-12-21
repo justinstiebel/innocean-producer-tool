@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { importCalendar, saveTiming } from "@/app/jobs/timing-actions";
 import type { FormState } from "@/lib/action-helpers";
 import { TIMING_KINDS, TIMING_KIND_LABELS } from "@/lib/timings";
@@ -26,13 +26,23 @@ export function TimingForm({
   defaults = {},
   team = [],
   vendors = [],
+  onDone,
 }: {
   jobId: string;
   defaults?: TimingDefaults;
   team?: { email: string; name: string }[];
   vendors?: string[];
+  onDone?: () => void;
 }) {
   const [state, action] = useActionState<FormState, FormData>(saveTiming, {});
+  // In the calendar's pop-up: close once it has saved.
+  const done = useRef(onDone);
+  useEffect(() => {
+    done.current = onDone;
+  }, [onDone]);
+  useEffect(() => {
+    if (state.ok) done.current?.();
+  }, [state]);
   const v = (k: keyof TimingDefaults, d = "") => state.values?.[k] ?? (defaults[k] as string | undefined) ?? d;
   const [allDay, setAllDay] = useState(Boolean(defaults.all_day));
   const [attendees, setAttendees] = useState(v("attendees"));
