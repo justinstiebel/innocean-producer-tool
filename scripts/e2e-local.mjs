@@ -511,6 +511,40 @@ let northUrl;
   await p.waitForSelector(".cal-week");
   ok("vendor calendars import in their own colour, update on re-upload, and filter by whose dates");
 
+  // Like a calendar app: drag across days, a window opens, fill it in.
+  await p.goto(`${jobUrl}/timings?at=2027-03`);
+  await p.waitForSelector('.cal-interactive .cal-day[data-day="2027-03-15"]');
+  await p.locator('.cal-day[data-day="2027-03-17"]').scrollIntoViewIfNeeded();
+  const cell = async (d) => (await p.locator(`.cal-day[data-day="${d}"]`).boundingBox());
+  const from = await cell("2027-03-15");
+  const to = await cell("2027-03-17");
+  await p.mouse.move(from.x + from.width / 2, from.y + from.height - 6);
+  await p.mouse.down();
+  await p.mouse.move(to.x + to.width / 2, to.y + to.height - 6, { steps: 6 });
+  await p.mouse.up();
+  await p.waitForSelector("dialog.cal-dialog[open]");
+  assert.equal(await p.inputValue('dialog.cal-dialog input[name="date"]'), "2027-03-15");
+  assert.equal(await p.inputValue('dialog.cal-dialog input[name="end_date"]'), "2027-03-17");
+  await p.fill('dialog.cal-dialog input[name="title"]', "Shoot days");
+  await p.click('dialog.cal-dialog button[aria-label="Add to timings"]');
+  await p.waitForSelector("dialog.cal-dialog[open]", { state: "detached" }).catch(() => {});
+  await p.waitForSelector('.cal-day[data-day="2027-03-16"] .cal-pill.src-agency >> text=Shoot days');
+  // Click a date to change it in the same window.
+  await p.click('.cal-day[data-day="2027-03-15"] .cal-pill.src-agency');
+  await p.waitForSelector("dialog.cal-dialog[open] >> text=Change this date");
+  assert.equal(await p.inputValue('dialog.cal-dialog input[name="title"]'), "Shoot days");
+  await shot(p, "14b-timings-dialog");
+  await p.click('dialog.cal-dialog button[aria-label="Close"]');
+  ok("drag across days opens a new date; clicking a date opens it to change");
+
+  // The vendor's timing against the original.
+  await p.click('.segmented-links a:has-text("Compare")');
+  await p.waitForSelector(".compare-table");
+  await p.waitForSelector('.compare-table tr:has-text("Shoot days") >> text=7 days later');
+  await p.waitForSelector('.compare-table tr:has-text("Pre-production meeting") >> text=8 days later');
+  await shot(p, "14c-timings-compare");
+  ok("a vendor's timing lines up against the original, with how far each date moved");
+
   // Buyouts come from bids: a line is flagged on the bid, then accepted on Buyouts.
   await p.goto(`${jobUrl}/buyouts`);
   await p.waitForSelector("text=They come from the bids");
