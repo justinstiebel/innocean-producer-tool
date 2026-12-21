@@ -515,3 +515,12 @@ fieldset.checks legend { font-size: 13px; font-weight: 500; margin-bottom: 6px; 
 .skeleton .sk-block { height: 220px; border: 1px solid var(--border); border-radius: var(--r-md); }
 @keyframes sk-pulse { 50% { opacity: 0.55; } }
 @media (prefers-reduced-motion: reduce) { .skeleton .sk { animation: none; } }
+.person.invited .avatar { background: transparent; border: 1px dashed var(--border-strong); color: var(--faint); }
+
+/* Admin */
+.admin-person { grid-template-columns: 32px minmax(0, 1fr) auto auto; }
+.admin-person .person-edit { grid-column: 2 / -1; }
+.admin-person .person-edit .accordion > summary { padding-left: 0; }
+.warn-text { color: var(--warn); }
+table.admin-jobs td { vertical-align: middle; }
+table.admin-jobs select { height: 32px; font-size: 13px; }

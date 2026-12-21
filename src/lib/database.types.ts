@@ -153,6 +153,27 @@ export type TimingRow = {
   updated_at: string;
 };
 
+export type PersonRow = {
+  id: string;
+  email: string;
+  full_name: string | null;
+  title: string | null;
+  company: string | null;
+  phone: string | null;
+  user_id: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type JobInviteRow = {
+  job_id: string;
+  person_id: string;
+  role: JobRole;
+  invited_by: string | null;
+  created_at: string;
+};
+
 export type BuyoutKind = "actor" | "voice" | "music" | "stock" | "location" | "other";
 
 export type BuyoutRow = {
@@ -268,6 +289,12 @@ export type Database = {
           attendees?: string[];
         }
       >;
+      people: Table<
+        PersonRow,
+        { email: string; full_name?: string | null; title?: string | null; company?: string | null; phone?: string | null },
+        { full_name?: string | null; title?: string | null; company?: string | null; phone?: string | null }
+      >;
+      job_invites: Table<JobInviteRow, { job_id: string; person_id: string; role: JobRole }, { role?: JobRole }>;
       buyouts: Table<BuyoutRow, BuyoutWrite & { job_id: string; name: string; starts_on: string }, BuyoutWrite>;
       treatments: Table<
         TreatmentRow,
@@ -283,6 +310,11 @@ export type Database = {
       can_upload_kind: { Args: { p_job_id: string; p_kind: FileKind }; Returns: boolean };
       job_has_members: { Args: { p_job_id: string }; Returns: boolean };
       can_see_costs: { Args: { p_job_id: string }; Returns: boolean };
+      can_manage_people: { Args: Record<string, never>; Returns: boolean };
+      admin_set_admin: { Args: { p_user: string; p_admin: boolean }; Returns: undefined };
+      admin_sign_in_list: { Args: Record<string, never>; Returns: { kind: "domain" | "email"; value: string; note: string | null }[] };
+      admin_allow: { Args: { p_value: string; p_note?: string | null }; Returns: undefined };
+      admin_disallow: { Args: { p_value: string }; Returns: undefined };
     };
     Enums: {
       job_role: JobRole;
