@@ -674,6 +674,26 @@ ok("account person can open job files");
   }
   assert.equal(await a.locator('a.nav-item:has-text("Admin")').count(), 0);
   await shot(a, "17-overview");
+  // Revenue: a freelancer bought at 700 and sold at 850 a day, booked on the job.
+  await a.click('a.nav-item:has-text("Revenue")');
+  await a.waitForSelector("h1 >> text=Revenue");
+  await a.click('summary:has-text("Add a freelancer")');
+  await a.fill('#add-freelancer input[name="name"]', `Fred Freelance ${run}`);
+  await a.fill('#add-freelancer input[name="buy_rate"]', "700");
+  await a.fill('#add-freelancer input[name="sell_rate"]', "850");
+  await a.click('#add-freelancer button[type="submit"]');
+  await a.waitForSelector(`.rev-table >> text=Fred Freelance ${run}`);
+  if (!(await a.locator('#add-booking select[name="freelancer_id"]').isVisible())) await a.click('summary:has-text("Book a freelancer on a job")');
+  await a.selectOption('#add-booking select[name="freelancer_id"]', { label: `Fred Freelance ${run} (700 / 850)` });
+  await a.selectOption('#add-booking select[name="job_id"]', { label: `${jobNumber} TUCSON launch film` });
+  await a.fill('#add-booking input[name="days_sold"]', "10");
+  await a.click('#add-booking button[type="submit"]');
+  await a.waitForSelector(`#bookings tr:has-text("Fred Freelance ${run}") >> text=€1,500`);
+  await a.fill(`#bookings tr:has-text("Fred Freelance ${run}") input[name="days_worked"]`, "12");
+  await a.click(`#bookings tr:has-text("Fred Freelance ${run}") button:has-text("Save")`);
+  await a.waitForSelector(`.rev-flags >> text=Fred Freelance ${run} on TUCSON launch film has worked 12 days`);
+  await shot(a, "18-revenue");
+  ok("head of production sees revenue, adds a freelancer, books them and sees the margin and overrun");
   await admin.from("profiles").update({ is_head: false }).eq("id", (await admin.from("profiles").select("id").eq("email", users.account).single()).data.id);
   ok("admin makes someone Head of Production; they see what needs them, what is coming, and the team");
 
@@ -681,6 +701,8 @@ ok("account person can open job files");
   await a.goto(`${APP}/admin`);
   await a.waitForSelector("text=could not be found");
   await a.goto(`${APP}/overview`);
+  await a.waitForSelector("text=could not be found");
+  await a.goto(`${APP}/overview/revenue`);
   await a.waitForSelector("text=could not be found");
   ok("admin manages people, sign-in and jobs; others can't open Admin");
 }

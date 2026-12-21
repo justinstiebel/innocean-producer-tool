@@ -221,6 +221,8 @@ export async function deleteBid(form: FormData): Promise<void> {
 // Agency own costs
 // ---------------------------------------------------------------------------
 
+const agencyKind = (v: string | undefined): "markup" | "fee" | "cost" => (v === "markup" || v === "cost" ? v : "fee");
+
 export async function addAgencyCost(_prev: FormState, form: FormData): Promise<FormState> {
   const { supabase, profile, limited } = await signedInWriter();
   if (limited) return { error: TOO_FAST, values: typed(form) };
@@ -232,7 +234,8 @@ export async function addAgencyCost(_prev: FormState, form: FormData): Promise<F
   const { value, error: amountError } = money(str(form, "amount"), "Amount");
   if (amountError || value == null) return { error: amountError ?? "Enter the amount.", values: typed(form) };
 
-  const { error } = await supabase.from("agency_costs").insert({ job_id: jobId.data, label, amount_net: value });
+  const kind = agencyKind(str(form, "kind"));
+  const { error } = await supabase.from("agency_costs").insert({ job_id: jobId.data, label, amount_net: value, kind });
   if (error) return { error: dbError(error.message, { action: "addAgencyCost", user: profile.id }), values: typed(form) };
 
   revalidatePath(`/jobs/${jobId.data}`, "layout");
@@ -252,7 +255,8 @@ export async function updateAgencyCost(_prev: FormState, form: FormData): Promis
   const { value, error: amountError } = money(str(form, "amount"), "Amount");
   if (amountError || value == null) return { error: amountError ?? "Enter the amount." };
 
-  const { data, error } = await supabase.from("agency_costs").update({ label, amount_net: value }).eq("id", id.data).select("id");
+  const kind = agencyKind(str(form, "kind"));
+  const { data, error } = await supabase.from("agency_costs").update({ label, amount_net: value, kind }).eq("id", id.data).select("id");
   if (error) return { error: dbError(error.message, { action: "updateAgencyCost", user: profile.id }) };
   if (!data?.length) return { error: "You don't have permission to change this cost." };
   revalidatePath(`/jobs/${jobId.data}`, "layout");

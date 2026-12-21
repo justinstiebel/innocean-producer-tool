@@ -114,6 +114,10 @@ export function JobForm({ action, job, submitLabel, winLabel, mode, readOnly }: 
               <input name="budget_target_net" inputMode="decimal" defaultValue={val("budget_target_net", job?.budget_target_net)} placeholder="e.g. 250000" />
             </label>
             <label>
+              Client price (net)
+              <input name="client_price_net" inputMode="decimal" defaultValue={val("client_price_net", job?.client_price_net)} placeholder="What the client pays" />
+            </label>
+            <label>
               Currency
               <input name="currency" defaultValue={val("currency", job?.currency ?? "EUR")} maxLength={3} />
             </label>

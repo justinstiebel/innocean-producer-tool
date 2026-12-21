@@ -275,7 +275,7 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
               budget={job.budget_target_net}
               editable={editable}
               options={withCosts.filter((s) => s.status !== "declined").map((s) => ({ id: s.id, vendor: s.vendor, total: s.total + followUpTotal(s.id), followUps: followUpTotal(s.id), awarded: s.status === "awarded", lowest: s.lowestTotal }))}
-              costs={agencyCosts.map((c) => ({ id: c.id, label: c.label, amount: Number(c.amount_net) }))}
+              costs={agencyCosts.map((c) => ({ id: c.id, label: c.label, amount: Number(c.amount_net), kind: c.kind }))}
             />
           </div>
         </Section>
