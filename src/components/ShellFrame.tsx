@@ -51,7 +51,7 @@ export function crumbsFor(pathname: string, jobs: MenuJob[]): { crumbs: Crumb[];
   const parts = pathname.split("/").filter(Boolean);
   if (parts[0] === "buyouts") return { crumbs: [{ label: "Buyouts" }] };
   if (parts[0] === "admin") return { crumbs: [{ label: "Admin" }] };
-  if (parts[0] === "overview") return { crumbs: [{ label: "All jobs at a glance" }] };
+  if (parts[0] === "overview") return { crumbs: [{ label: "Production overview" }] };
   if (parts[0] !== "jobs") return { crumbs: [] };
   if (parts.length === 1) return { crumbs: [{ label: "Jobs" }] };
   if (parts[1] === "new") return { crumbs: [{ label: "Jobs", href: "/jobs" }, { label: "New job" }] };
@@ -82,7 +82,7 @@ export function ShellFrame({
   const [navOpen, setNavOpen] = useState(false);
 
   const workspace: NavItem[] = [
-    ...(isAdmin || isHead ? [{ href: "/overview", label: "All jobs at a glance", icon: Gauge, exact: true }] : []),
+    ...(isAdmin || isHead ? [{ href: "/overview", label: "Production overview", icon: Gauge, exact: true }] : []),
     { href: "/jobs", label: "Jobs", icon: Briefcase, exact: true },
     { href: "/jobs/new", label: "New job", icon: Plus, exact: true },
     { href: "/buyouts", label: "Buyouts", icon: BadgeCheck, exact: true },

@@ -785,3 +785,68 @@ button.icon-only { width: 30px; padding: 0; justify-content: center; flex: none;
 .level-switch .small { margin-right: 4px; }
 .level-switch button { height: 28px; padding: 0 10px; font-size: 12px; border-radius: 999px; border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; }
 .level-switch button.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+
+/* Head of Production portfolio */
+.portfolio-headline { margin: 6px 0 0; font-size: 20px; line-height: 1.35; font-weight: 500; letter-spacing: -0.01em; max-width: 46ch; }
+.portfolio-counts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
+.portfolio-counts a { display: grid; gap: 2px; padding: 14px 16px; background: var(--raised); text-decoration: none; color: var(--text); border-top: 3px solid transparent; }
+.portfolio-counts a:hover { background: var(--surface); }
+.portfolio-counts strong { font-size: 28px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.portfolio-counts span { font-size: 12px; color: var(--muted); }
+.portfolio-counts a.tone-bad { border-top-color: var(--bad); }
+.portfolio-counts a.tone-bad strong { color: var(--bad); }
+.portfolio-counts a.tone-warn { border-top-color: var(--warn); }
+.portfolio-counts a.tone-warn strong { color: var(--warn); }
+.portfolio-counts a.tone-good { border-top-color: var(--good); }
+.portfolio-band { display: grid; gap: 10px; scroll-margin-top: 16px; }
+.band-title { margin: 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.band-title.tone-bad { color: var(--bad); }
+.band-title.tone-warn { color: var(--warn); }
+.band-title.tone-good { color: var(--good); }
+.band-sub { margin: -4px 0 0; font-size: 13px; color: var(--muted); }
+.band-empty { margin: 0; padding: 14px 16px; border: 1px dashed var(--border-strong); border-radius: var(--r-md); color: var(--muted); font-size: 14px; }
+.portfolio-band details > summary { list-style: none; display: flex; align-items: center; gap: 10px; cursor: pointer; padding: 4px 0; }
+.portfolio-band details > summary::-webkit-details-marker { display: none; }
+.portfolio-band details > summary::after { content: "Show"; font-size: 12px; color: var(--muted); margin-left: auto; }
+.portfolio-band details[open] > summary::after { content: "Hide"; }
+.pf-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 12px; }
+.pf-card { display: grid; gap: 8px; align-content: start; padding: 14px 16px; background: var(--raised); border: 1px solid var(--border); border-left: 3px solid var(--good); border-radius: var(--r-md); }
+.pf-card.health-attention { border-left-color: var(--warn); }
+.pf-card.health-stuck { border-left-color: var(--bad); }
+.pf-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.pf-title { display: grid; gap: 1px; text-decoration: none; color: var(--text); min-width: 0; }
+.pf-title strong { font-size: 16px; font-weight: 600; }
+.pf-title:hover strong { text-decoration: underline; }
+.pf-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.pf-summary { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text); }
+.pf-summary svg { color: var(--faint); vertical-align: -1px; }
+.pf-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; }
+.pf-items li { display: grid; gap: 2px; padding: 8px 10px; background: var(--raised); }
+.pf-items strong { font-size: 14px; font-weight: 600; }
+.pf-dates { margin: 0; display: flex; gap: 6px; align-items: center; }
+.pf-quiet { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--raised); }
+.pf-quiet li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 10px 14px; border-top: 1px solid var(--border); }
+.pf-quiet li:first-child { border-top: none; }
+.pf-quiet a { text-decoration: none; font-weight: 500; }
+.team-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+.team-card { display: grid; gap: 10px; align-content: start; padding: 14px 16px; background: var(--raised); border: 1px solid var(--border); border-radius: var(--r-md); }
+.team-card.tone-bad { border-color: color-mix(in srgb, var(--bad) 45%, var(--border)); }
+.team-card.tone-warn { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
+.team-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.load-pill { font-size: 12px; font-weight: 500; padding: 2px 9px; border-radius: 999px; text-align: right; background: var(--surface); color: var(--muted); }
+.load-pill.tone-bad { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+.load-pill.tone-warn { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.load-pill.tone-good { background: color-mix(in srgb, var(--good) 14%, transparent); color: var(--good); }
+.team-numbers { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }
+.team-numbers b { font-size: 18px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; margin-right: 2px; }
+.team-clashes { margin: 0; padding: 8px 10px 8px 26px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--bad) 8%, transparent); color: var(--bad); font-size: 13px; }
+.team-jobs { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 14px; }
+.team-jobs a { text-decoration: none; }
+.team-jobs a:hover { text-decoration: underline; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; background: var(--good); }
+.dot.health-attention { background: var(--warn); }
+.dot.health-stuck { background: var(--bad); }
+@media (max-width: 640px) {
+  .portfolio-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .portfolio-headline { font-size: 18px; }
+}

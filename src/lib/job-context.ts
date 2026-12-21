@@ -1,11 +1,12 @@
 import "server-only";
 import type { createClient } from "@/lib/supabase/server";
-import { BRIEF_KIND_LABELS, COST_CATEGORY_LABELS, compareBids, foldFollowUps, type BidInput } from "@/lib/costs";
+import { BRIEF_KIND_LABELS, COST_CATEGORY_LABELS } from "@/lib/costs";
 import { STATUS_LABELS, ROLE_LABELS, formatMoney, personName } from "@/lib/domain";
-import { BUYOUT_KIND_LABELS, daysLeft, mediaText, todayIso } from "@/lib/buyouts";
+import { BUYOUT_KIND_LABELS, mediaText, todayIso } from "@/lib/buyouts";
 import { formatWhen } from "@/lib/timings";
 import { readSummary } from "@/lib/treatments";
 import { ruleChecks, type RuleInput } from "@/lib/job-checks";
+import { costsOf, rulesFor, type JobRows } from "@/lib/job-rules";
 import type {
   AgencyCostRow,
   AuditRow,
@@ -14,7 +15,6 @@ import type {
   BriefRow,
   BuyoutProposalRow,
   BuyoutRow,
-  CostCategory,
   JobMemberRow,
   JobRow,
   ProfileRow,
@@ -77,51 +77,22 @@ export async function loadJobContext(supabase: Client, jobId: string, canSeeCost
   const money = (n: number | null) => formatMoney(n, job.currency);
   const today = todayIso();
 
-  // Costs: main bids with follow-ups folded in.
-  const folded = foldFollowUps(allBids, lineRows);
-  const inputs: BidInput[] = folded.bids.map((b) => ({
-    id: b.id,
-    vendor: b.vendor,
-    status: b.status,
-    lines: Object.fromEntries(folded.lines.filter((l) => l.bid_id === b.id).map((l) => [l.category, Number(l.amount_net)])) as Partial<Record<CostCategory, number>>,
-  }));
-  const cmp = compareBids(inputs, { budgetTarget: job.budget_target_net });
-  const agency = costRows.reduce((a, c) => a + Number(c.amount_net), 0);
-  const basis = cmp.bids.find((s) => s.status === "awarded") ?? null;
-  const currentCost = basis ? Math.round((basis.total + agency) * 100) / 100 : null;
-
-  const latestBrief = (k: BriefRow["kind"]) => briefRows.find((b) => b.kind === k) ?? null;
-  const prodBrief = latestBrief("production_brief");
-  const firstBidAt = allBids.filter((b) => b.status !== "invited").map((b) => b.created_at).sort()[0];
-  const lastAudit = auditRows[0]?.created_at ?? job.updated_at;
-
-  const rules: RuleInput = {
-    today,
-    status: job.status,
-    budget: job.budget_target_net,
-    currentCost,
-    awarded: Boolean(basis),
-    mainBids: cmp.bids.map((s) => ({ vendor: s.vendor, status: s.status, total: s.total, hasFile: Boolean(allBids.find((b) => b.id === s.id)?.file_id) })),
-    bidMode: job.bidding_mode,
-    briefs: {
-      creative: Boolean(latestBrief("creative_brief")),
-      production: Boolean(prodBrief),
-      productionChangedAfterBids: Boolean(prodBrief && firstBidAt && prodBrief.version > 1 && prodBrief.created_at > firstBidAt),
-    },
-    treatments: tRows.map((t) => ({ vendor: t.vendor, summarised: Boolean(t.summary) })),
-    timings: timingRows.map((t) => ({ kind: t.kind, title: t.title, starts_at: t.starts_at, ends_at: t.ends_at, location: t.location, notes: t.notes })),
-    buyoutsToCheck: propRows.length,
-    buyoutsEnding: buyoutRows
-      .filter((b) => b.ends_on)
-      .map((b) => ({ name: b.name, ends_on: b.ends_on!, daysLeft: daysLeft(b.ends_on, today) ?? 9999 })),
-    producers: memberRows.filter((m) => m.role === "producer").length,
-    daysQuiet: Math.floor((Date.now() - Date.parse(lastAudit)) / 86_400_000),
-    formatMoney: (n) => money(n),
+  const rows: JobRows = {
+    job,
+    members: memberRows,
+    briefs: briefRows,
+    bids: allBids,
+    lines: lineRows,
+    costs: costRows,
+    treatments: tRows,
+    timings: timingRows,
+    buyouts: buyoutRows,
+    proposals: propRows,
+    lastActivityAt: auditRows[0]?.created_at ?? job.updated_at,
   };
-  if (!canSeeCosts) {
-    rules.mainBids = [];
-    rules.currentCost = null;
-  }
+  const { cmp, agency, currentCost } = costsOf(rows);
+  const latestBrief = (k: BriefRow["kind"]) => briefRows.find((b) => b.kind === k) ?? null;
+  const rules = rulesFor(rows, today, canSeeCosts);
 
   // The dossier, in the order a producer would brief a colleague.
   const out: string[] = [];

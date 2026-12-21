@@ -5,16 +5,48 @@ import { ArrowUp, MessageSquareText, Sparkles, X } from "lucide-react";
 
 type Turn = { role: "user" | "assistant"; content: string };
 
-const STARTERS = [
+const JOB_STARTERS = [
   "What could go wrong in the next two weeks?",
   "Where are the bids furthest apart, and why?",
   "Is the shoot plan safe if it rains?",
   "Draft a note to the production company with our open questions.",
 ];
 
+const PORTFOLIO_STARTERS = [
+  "What needs my attention this week?",
+  "Which jobs could slip in the next six weeks, and why?",
+  "Who has room for a new job next month?",
+  "Where do we have shoot clashes or overloaded producers?",
+];
+
 // "Ask this job": a panel that answers from the job's own file, streamed.
+export function AskJob({ jobId }: { jobId: string }) {
+  return (
+    <AskPanel
+      endpoint={`/jobs/${jobId}/assistant`}
+      label="Ask this job"
+      subtitle="Answers from this job’s own file"
+      intro="Producer, cost controller and production architect in one. Ask about the briefs, bids, treatments, timing or buyouts, or ask for a draft."
+      starters={JOB_STARTERS}
+    />
+  );
+}
+
+// The overview chat: the same panel, over every job and the team.
+export function AskPortfolio() {
+  return (
+    <AskPanel
+      endpoint="/overview/assistant"
+      label="Ask about all jobs"
+      subtitle="Answers from every active job and the team’s load"
+      intro="Ask what needs you, what could go wrong in the coming weeks, or who has room. Only heads of production and admins can use this."
+      starters={PORTFOLIO_STARTERS}
+    />
+  );
+}
+
 // The conversation lives only in this tab.
-export function AskJob({ jobId, jobTitle }: { jobId: string; jobTitle: string }) {
+function AskPanel({ endpoint, label, subtitle, intro, starters }: { endpoint: string; label: string; subtitle: string; intro: string; starters: string[] }) {
   const [open, setOpen] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
@@ -48,7 +80,7 @@ export function AskJob({ jobId, jobTitle }: { jobId: string; jobTitle: string })
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     try {
-      const res = await fetch(`/jobs/${jobId}/assistant`, {
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messages: next }),
@@ -79,14 +111,14 @@ export function AskJob({ jobId, jobTitle }: { jobId: string; jobTitle: string })
     <>
       <button type="button" className="ask-fab no-print" onClick={() => setOpen(true)} aria-expanded={open} aria-controls="ask-panel">
         <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
-        <span>Ask this job</span>
+        <span>{label}</span>
       </button>
       {open && <div className="ask-scrim no-print" onClick={() => setOpen(false)} aria-hidden="true" />}
-      <aside id="ask-panel" className={`ask-panel no-print${open ? " open" : ""}`} aria-label="Ask this job" hidden={!open}>
+      <aside id="ask-panel" className={`ask-panel no-print${open ? " open" : ""}`} aria-label={label} hidden={!open}>
         <header className="ask-head">
           <div>
-            <strong>Ask this job</strong>
-            <span className="faint small">{jobTitle} · answers from the job’s own file</span>
+            <strong>{label}</strong>
+            <span className="faint small">{subtitle}</span>
           </div>
           <button type="button" className="quiet icon-only" onClick={() => setOpen(false)} aria-label="Close">
             <X size={16} aria-hidden="true" />
@@ -96,9 +128,9 @@ export function AskJob({ jobId, jobTitle }: { jobId: string; jobTitle: string })
           {turns.length === 0 ? (
             <div className="ask-empty">
               <MessageSquareText size={20} aria-hidden="true" />
-              <p>Producer, cost controller and production architect in one. Ask about the briefs, bids, treatments, timing or buyouts, or ask for a draft.</p>
+              <p>{intro}</p>
               <div className="ask-starters">
-                {STARTERS.map((s) => (
+                {starters.map((s) => (
                   <button key={s} type="button" className="chip" onClick={() => ask(s)}>{s}</button>
                 ))}
               </div>
@@ -130,7 +162,7 @@ export function AskJob({ jobId, jobTitle }: { jobId: string; jobTitle: string })
             }}
             rows={1}
             maxLength={4000}
-            placeholder="Ask about this job…"
+            placeholder="Ask a question…"
             aria-label="Your question"
           />
           <button type="submit" className="cta-round" disabled={busy || !input.trim()} aria-label="Send">

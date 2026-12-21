@@ -261,13 +261,13 @@ function aiErrorText(error: unknown, task: string): string {
 }
 
 // Answers a question about one job, streamed as it is written.
-export function askJob(dossier: string, turns: ChatTurn[]) {
+export function askJob(dossier: string, turns: ChatTurn[], system: string = ASK_SYSTEM, tag = "job_file") {
   const messages: Anthropic.Beta.Messages.BetaMessageParam[] = turns.map((t, i) =>
     i === 0
       ? {
           role: "user",
           content: [
-            { type: "text", text: `<job_file>\n${dossier}\n</job_file>`, cache_control: { type: "ephemeral" } },
+            { type: "text", text: `<${tag}>\n${dossier}\n</${tag}>`, cache_control: { type: "ephemeral" } },
             { type: "text", text: t.content },
           ],
         }
@@ -279,7 +279,7 @@ export function askJob(dossier: string, turns: ChatTurn[]) {
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
     output_config: { effort: "low" },
-    system: [{ type: "text", text: ASK_SYSTEM }],
+    system: [{ type: "text", text: system }],
     messages,
   });
 }

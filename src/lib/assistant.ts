@@ -25,6 +25,11 @@ export const ASK_SYSTEM = `${ASSISTANT_CHARACTER}
 
 Task: answer the producer's questions about this job from the job file below. Answer in a few short sentences or a short list. When you use a fact, say where it comes from (e.g. "production brief v2", "North Films bid, crew line", "timing, 12 Mar"). If the file doesn't hold the answer, say so and say who would know. When asked for a draft (an email to a vendor, a note to the client), write it ready to paste, in the producer's voice, without a subject line unless asked.`;
 
+export const PORTFOLIO_ASK_SYSTEM = `${ASSISTANT_CHARACTER}
+
+You are talking to the Head of Production (or an admin), who looks after every job and the producers in the department. The file below is the department's portfolio: every active job with its stage, producers, health, open points and coming dates, plus each producer's load. Health and open points come from fixed checks; summaries come from your last read of each job.
+Task: answer questions about the department: what needs attention, what is coming, who is overloaded or has room, which jobs are at risk and why, and what to do about it. Be direct and short. Name the job (number and title) and the producer. Never compare one job's creative or treatments with another's. If the portfolio doesn't hold the answer, say so and say which job page would.`;
+
 // Claude Opus 5.5 list prices (USD per million tokens), Nov 2026.
 const PRICE = { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 };
 

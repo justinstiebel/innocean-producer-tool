@@ -17,7 +17,7 @@ export default async function JobLayout({ children, params }: { children: React.
   return (
     <>
       {children}
-      {ask && <AskJob jobId={id} jobTitle="This job" />}
+      {ask && <AskJob jobId={id} />}
     </>
   );
 }
