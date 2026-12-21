@@ -1,32 +1,67 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { addAgencyCost, deleteAgencyCost, updateAgencyCost } from "@/app/jobs/work-actions";
+import { removeAgencyLine, saveAgencyLine } from "@/app/jobs/work-actions";
 import { AGENCY_LINE_LABELS, type AgencyLineKind } from "@/lib/revenue";
-import type { FormState } from "@/lib/action-helpers";
 import { formatMoney, parseAmount } from "@/lib/domain";
 
 type Option = { id: string; vendor: string; total: number; followUps?: number; awarded: boolean; lowest: boolean };
-type Cost = { id: string; label: string; amount: number; kind: AgencyLineKind };
+type Unit = "flat" | "day" | "hour" | "item" | "percent";
+type Cost = { id: string; label: string; amount: number; kind: AgencyLineKind; quantity: number; unit: Unit; rate: number | null };
 
-// Suggestions for the agency's own costs; a click fills the description.
-const PRESETS: [string, AgencyLineKind][] = [
-  ["Agency producer", "fee"],
-  ["Production markup", "markup"],
-  ["Travel to the shoot", "cost"],
-  ["Edit suite hours", "cost"],
-  ["Casting sessions", "cost"],
-  ["Music search", "fee"],
-  ["Usage and legal checks", "fee"],
-];
+const UNIT_LABELS: Record<Unit, string> = { flat: "Flat", day: "Days", hour: "Hours", item: "Items", percent: "% of production" };
+const UNITS = Object.keys(UNIT_LABELS) as Unit[];
 const KINDS: AgencyLineKind[] = ["markup", "fee", "cost"];
+
+// Quick starts for the sheet: a click adds the line, ready to fill in.
+const PRESETS: { label: string; kind: AgencyLineKind; unit: Unit; quantity: string }[] = [
+  { label: "Agency producer", kind: "fee", unit: "day", quantity: "" },
+  { label: "Production markup", kind: "markup", unit: "percent", quantity: "10" },
+  { label: "Travel to the shoot", kind: "cost", unit: "flat", quantity: "1" },
+  { label: "Edit suite", kind: "cost", unit: "hour", quantity: "" },
+  { label: "Casting sessions", kind: "cost", unit: "day", quantity: "" },
+  { label: "Usage and legal checks", kind: "fee", unit: "flat", quantity: "1" },
+];
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-function amountOf(text: string): number {
+function num(text: string): number | null {
   const n = parseAmount(text);
-  return n == null || Number.isNaN(n) || n < 0 ? 0 : n;
+  return n == null || Number.isNaN(n) || n < 0 ? null : n;
+}
+
+type Row = {
+  key: string;
+  id?: string;
+  label: string;
+  kind: AgencyLineKind;
+  unit: Unit;
+  quantity: string;
+  rate: string;
+  amount: string; // for flat lines without a rate (older lines)
+  state: "saved" | "dirty" | "saving" | "error";
+  error?: string;
+};
+
+const rowFrom = (c: Cost): Row => ({
+  key: c.id,
+  id: c.id,
+  label: c.label,
+  kind: c.kind,
+  unit: c.unit,
+  quantity: String(c.quantity),
+  rate: c.rate == null ? "" : String(c.rate),
+  amount: String(c.amount),
+  state: "saved",
+});
+
+function lineTotal(r: Row, production: number): number {
+  const q = num(r.quantity) ?? (r.unit === "flat" ? 1 : 0);
+  if (r.unit === "percent") return round2((production * q) / 100);
+  const rate = num(r.rate);
+  if (rate == null) return num(r.amount) ?? 0;
+  return round2(q * rate);
 }
 
 // The bottom line, live: pick which bid to count, edit the agency's own
@@ -49,12 +84,11 @@ export function BottomLine({
   const fixed = options.find((o) => o.awarded) ?? options.find((o) => o.lowest) ?? options[0];
   const [basisId, setBasisId] = useState<string | undefined>(fixed?.id);
   const basis = options.find((o) => o.id === basisId) ?? fixed;
-  const [typed, setTyped] = useState<Record<string, string>>({});
+  const [rows, setRows] = useState<Row[]>(() => costs.map(rowFrom));
   const money = (n: number | null) => formatMoney(n, currency);
 
-  const amounts = costs.map((c) => (typed[c.id] != null ? amountOf(typed[c.id]) : c.amount));
-  const agency = round2(amounts.reduce((a, b) => a + b, 0));
   const production = basis?.total ?? 0;
+  const agency = round2(rows.reduce((a, r) => a + lineTotal(r, production), 0));
   const total = round2(production + agency);
   const difference = budget != null ? round2(budget - total) : null;
   const scale = Math.max(total, budget ?? 0) || 1;
@@ -85,7 +119,7 @@ export function BottomLine({
       {(basis || costs.length > 0) ? (
         <div className="bottom-line">
           <div><span>Production · {basis ? label(basis) : "No bid yet"}{basis?.followUps ? <span className="faint"> incl. {money(basis.followUps)} in follow-ups</span> : null}</span><span className="money">{money(production)}</span></div>
-          <div><span>Agency own costs</span><span className="money">{money(agency)}</span></div>
+          <div><span>Agency lines</span><span className="money">{money(agency)}</span></div>
           <div className="grand"><span>Total</span><span className="money">{money(total)}</span></div>
           {difference != null && (
             <div>
@@ -107,159 +141,218 @@ export function BottomLine({
         <p className="muted">Shows up once there is a bid with costs or an agency cost.</p>
       )}
 
-      <div className="stack-sm">
-        <h3 className="small" style={{ margin: 0 }}>Agency own costs</h3>
-        {costs.length ? (
-          <ul className="agency-costs">
-            {costs.map((c) => (
-              <CostRow
-                key={c.id}
-                jobId={jobId}
-                cost={c}
-                editable={editable}
-                onAmount={(text) => setTyped((t) => ({ ...t, [c.id]: text }))}
-                money={money}
-                live={typed[c.id] != null ? amountOf(typed[c.id]) : c.amount}
-              />
-            ))}
-          </ul>
-        ) : (
-          <p className="faint small">None yet. Add things like agency producer days, travel or edit suite hours.</p>
-        )}
-      </div>
-
-      {editable && <AddCost jobId={jobId} />}
+      <CostSheet jobId={jobId} rows={rows} setRows={setRows} production={production} money={money} editable={editable} />
     </div>
   );
 }
 
-function CostRow({
+function CostSheet({
   jobId,
-  cost,
-  editable,
-  onAmount,
+  rows,
+  setRows,
+  production,
   money,
-  live,
+  editable,
 }: {
   jobId: string;
-  cost: Cost;
+  rows: Row[];
+  setRows: React.Dispatch<React.SetStateAction<Row[]>>;
+  production: number;
+  money: (n: number | null) => string;
   editable: boolean;
-  onAmount: (text: string) => void;
-  money: (n: number) => string;
-  live: number;
 }) {
-  const [state, action, pending] = useActionState<FormState, FormData>(updateAgencyCost, {});
-  const form = useRef<HTMLFormElement>(null);
-  const saved = useRef({ label: cost.label, amount: String(cost.amount), kind: cost.kind });
+  const latest = useRef(rows);
+  useEffect(() => {
+    latest.current = rows;
+  }, [rows]);
+  const focusNew = useRef<string | null>(null);
 
-  if (!editable) {
-    return (
-      <li className="agency-cost">
-        <span>{cost.label} <span className="faint small">· {AGENCY_LINE_LABELS[cost.kind]}</span></span>
-        <span className="money">{money(cost.amount)}</span>
-      </li>
-    );
-  }
+  const patch = (key: string, p: Partial<Row>) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...p } : r)));
 
-  // Saves when you leave a field, only if something changed.
-  const saveIfChanged = () => {
-    const f = form.current;
-    if (!f) return;
-    const data = new FormData(f);
-    const now = { label: String(data.get("label") ?? ""), amount: String(data.get("amount") ?? ""), kind: String(data.get("kind") ?? "") as AgencyLineKind };
-    if (now.label === saved.current.label && now.amount === saved.current.amount && now.kind === saved.current.kind) return;
-    saved.current = now;
-    f.requestSubmit();
+  const save = async (key: string) => {
+    const r = latest.current.find((x) => x.key === key);
+    if (!r || r.state === "saved" || r.state === "saving") return;
+    if (!r.label.trim()) {
+      if (!r.id) return; // a blank new line waits until it has a name
+      patch(key, { state: "error", error: "Say what the line is for." });
+      return;
+    }
+    patch(key, { state: "saving", error: undefined });
+    const fd = new FormData();
+    fd.set("job_id", jobId);
+    if (r.id) fd.set("id", r.id);
+    fd.set("label", r.label);
+    fd.set("kind", r.kind);
+    fd.set("unit", r.unit);
+    fd.set("quantity", r.quantity || "1");
+    fd.set("rate", r.unit === "percent" ? "" : r.rate);
+    fd.set("amount", String(lineTotal(r, production)));
+    fd.set("position", String(latest.current.findIndex((x) => x.key === key)));
+    const res = await saveAgencyLine(fd);
+    const now = latest.current.find((x) => x.key === key);
+    if (res.error) patch(key, { state: "error", error: res.error });
+    // If it was edited again while saving, keep it dirty so it saves again.
+    else patch(key, { id: res.id, state: now && now.state === "dirty" ? "dirty" : "saved" });
   };
 
-  return (
-    <li className="agency-cost">
-      <form ref={form} action={action} className="agency-cost-form" onBlur={saveIfChanged}>
-        <input type="hidden" name="job_id" value={jobId} />
-        <input type="hidden" name="id" value={cost.id} />
-        <input name="label" defaultValue={cost.label} maxLength={200} aria-label="What the cost is for" required />
-        <select name="kind" defaultValue={cost.kind} aria-label={`${cost.label} counts as`} onChange={saveIfChanged}>
-          {KINDS.map((k) => (
-            <option key={k} value={k}>{AGENCY_LINE_LABELS[k]}</option>
-          ))}
-        </select>
-        <input
-          name="amount"
-          defaultValue={String(cost.amount)}
-          inputMode="decimal"
-          aria-label={`${cost.label} amount, net`}
-          onChange={(e) => onAmount(e.target.value)}
-          className="money"
-          required
-        />
-        <span className="faint small save-state" aria-live="polite">
-          {pending ? "Saving…" : state.error ? "" : state.ok ? `Saved · ${money(live)}` : ""}
-        </span>
-        <button type="submit" style={{ display: "none" }} tabIndex={-1}>Save</button>
-      </form>
-      <form action={deleteAgencyCost}>
-        <input type="hidden" name="job_id" value={jobId} />
-        <input type="hidden" name="id" value={cost.id} />
-        <button type="submit" className="quiet danger icon-only" aria-label={`Remove ${cost.label}`}>
-          <Trash2 size={14} aria-hidden="true" />
-        </button>
-      </form>
-      {state.error && <p className="notice error small" role="alert">{state.error}</p>}
-    </li>
-  );
-}
+  const remove = async (r: Row) => {
+    if (!r.id) {
+      setRows((rs) => rs.filter((x) => x.key !== r.key));
+      return;
+    }
+    patch(r.key, { state: "saving" });
+    const fd = new FormData();
+    fd.set("job_id", jobId);
+    fd.set("id", r.id);
+    const res = await removeAgencyLine(fd);
+    if (res.error) patch(r.key, { state: "error", error: res.error });
+    else setRows((rs) => rs.filter((x) => x.key !== r.key));
+  };
 
-function AddCost({ jobId }: { jobId: string }) {
-  const [state, action, pending] = useActionState<FormState, FormData>(addAgencyCost, {});
-  const labelInput = useRef<HTMLInputElement>(null);
-  const kindSelect = useRef<HTMLSelectElement>(null);
-  const v = (k: string) => (state.error ? state.values?.[k] ?? "" : "");
+  const add = (p?: (typeof PRESETS)[number]) => {
+    const key = `new-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    focusNew.current = key;
+    setRows((rs) => [
+      ...rs,
+      { key, label: p?.label ?? "", kind: p?.kind ?? "fee", unit: p?.unit ?? "flat", quantity: p?.quantity ?? "1", rate: "", amount: "", state: "dirty" },
+    ]);
+  };
+
+  useEffect(() => {
+    if (!focusNew.current) return;
+    const key = focusNew.current;
+    focusNew.current = null;
+    const row = document.querySelector<HTMLTableRowElement>(`tr[data-row="${key}"]`);
+    const target = row?.querySelector<HTMLInputElement>(rows.find((r) => r.key === key)?.label ? 'input[name="quantity"], input[name="rate"]' : 'input[name="label"]');
+    target?.focus();
+  });
+
+  const byKind = (k: AgencyLineKind) => round2(rows.filter((r) => r.kind === k).reduce((a, r) => a + lineTotal(r, production), 0));
+  const total = round2(rows.reduce((a, r) => a + lineTotal(r, production), 0));
+
   return (
-    <div className="inset">
-      <form id="add-agency-cost" action={action} className="stack-sm">
-        <input type="hidden" name="job_id" value={jobId} />
-        <div className="chips" role="group" aria-label="Common agency costs">
-          {PRESETS.map(([p, k]) => (
-            <button
-              key={p}
-              type="button"
-              className="chip"
-              onClick={() => {
-                if (labelInput.current) {
-                  labelInput.current.value = p;
-                  labelInput.current.focus();
+    <div className="stack-sm" id="agency-sheet">
+      <div className="spread">
+        <h3 className="small" style={{ margin: 0 }}>Agency lines</h3>
+        {editable && <span className="faint small">Saves as you go. Enter moves down, Tab moves across.</span>}
+      </div>
+      <div className="table-wrap">
+        <table className="sheet">
+          <thead>
+            <tr>
+              <th className="col-item">Item</th>
+              <th className="col-kind">Counts as</th>
+              <th className="col-qty">Qty</th>
+              <th className="col-unit">Unit</th>
+              <th className="col-rate">Rate</th>
+              <th className="col-amount">Amount</th>
+              {editable && <th className="col-act" aria-label="Actions" />}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={editable ? 7 : 6} className="faint small sheet-empty">No agency lines yet. Add agency producer days, markup, travel or edit suite hours.</td>
+              </tr>
+            )}
+            {rows.map((r, i) => {
+              const amount = lineTotal(r, production);
+              if (!editable) {
+                return (
+                  <tr key={r.key}>
+                    <td>{r.label}</td>
+                    <td className="faint">{AGENCY_LINE_LABELS[r.kind]}</td>
+                    <td className="num">{r.unit === "flat" ? "" : r.quantity}</td>
+                    <td className="faint">{r.unit === "flat" ? "" : UNIT_LABELS[r.unit]}</td>
+                    <td className="num">{r.unit === "percent" || !r.rate ? "" : money(num(r.rate))}</td>
+                    <td className="num strong">{money(amount)}</td>
+                  </tr>
+                );
+              }
+              const onKey = (e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                const name = (e.target as HTMLInputElement).name;
+                const next = document.querySelector<HTMLInputElement>(`tr[data-row="${rows[i + 1]?.key}"] [name="${name}"]`);
+                if (next) next.focus();
+                else {
+                  (e.target as HTMLElement).blur();
+                  add();
                 }
-                if (kindSelect.current) kindSelect.current.value = k;
-              }}
-            >
-              {p}
-            </button>
-          ))}
-        </div>
-        <div className="row" style={{ alignItems: "flex-end" }}>
-          <label style={{ flex: "3 1 240px" }}>
-            Agency cost
-            <input ref={labelInput} name="label" required maxLength={200} placeholder="e.g. Agency producer travel to the shoot" defaultValue={v("label")} />
-          </label>
-          <label style={{ flex: "1 1 150px" }}>
-            Counts as
-            <select ref={kindSelect} name="kind" defaultValue={v("kind") || "fee"}>
-              {KINDS.map((k) => (
-                <option key={k} value={k}>{AGENCY_LINE_LABELS[k]}</option>
-              ))}
-            </select>
-          </label>
-          <label style={{ flex: "1 1 130px" }}>
-            Amount, net
-            <input name="amount" required inputMode="decimal" placeholder="0" defaultValue={v("amount")} />
-          </label>
-          <button type="submit" disabled={pending}>
-            <Plus size={16} strokeWidth={1.75} aria-hidden="true" />
-            {pending ? "Adding…" : "Add"}
+              };
+              const set = (p: Partial<Row>) => patch(r.key, { ...p, state: "dirty" });
+              return (
+                <tr
+                  key={r.key}
+                  data-row={r.key}
+                  className={`sheet-row ${r.state}`}
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node)) void save(r.key);
+                  }}
+                >
+                  <td>
+                    <input name="label" value={r.label} onChange={(e) => set({ label: e.target.value })} onKeyDown={onKey} maxLength={200} placeholder="What is it?" aria-label={`Line ${i + 1}: item`} />
+                  </td>
+                  <td>
+                    <select name="kind" value={r.kind} onChange={(e) => set({ kind: e.target.value as AgencyLineKind })} onKeyDown={onKey} aria-label={`${r.label || `Line ${i + 1}`}: counts as`}>
+                      {KINDS.map((k) => <option key={k} value={k}>{AGENCY_LINE_LABELS[k]}</option>)}
+                    </select>
+                  </td>
+                  <td>
+                    <input name="quantity" className="num" inputMode="decimal" value={r.unit === "flat" && r.quantity === "1" ? "" : r.quantity} placeholder={r.unit === "flat" ? "1" : r.unit === "percent" ? "%" : "0"} onChange={(e) => set({ quantity: e.target.value })} onKeyDown={onKey} aria-label={`${r.label || `Line ${i + 1}`}: quantity`} />
+                  </td>
+                  <td>
+                    <select name="unit" value={r.unit} onChange={(e) => set({ unit: e.target.value as Unit })} onKeyDown={onKey} aria-label={`${r.label || `Line ${i + 1}`}: unit`}>
+                      {UNITS.map((u) => <option key={u} value={u}>{UNIT_LABELS[u]}</option>)}
+                    </select>
+                  </td>
+                  <td>
+                    {r.unit === "percent" ? (
+                      <span className="faint small">of {money(production)}</span>
+                    ) : (
+                      <input name="rate" className="num" inputMode="decimal" value={r.rate} placeholder={r.unit === "flat" && !r.rate && r.amount ? r.amount : "0"} onChange={(e) => set({ rate: e.target.value })} onKeyDown={onKey} aria-label={`${r.label || `Line ${i + 1}`}: rate`} />
+                    )}
+                  </td>
+                  <td className="num strong">
+                    {money(amount)}
+                    <span className="sheet-state small" aria-live="polite">{r.state === "saving" ? "Saving…" : r.state === "error" ? r.error : r.state === "dirty" ? "" : ""}</span>
+                  </td>
+                  <td>
+                    <button type="button" className="quiet danger icon-only" onClick={() => void remove(r)} aria-label={`Remove ${r.label || `line ${i + 1}`}`}>
+                      <Trash2 size={14} aria-hidden="true" />
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colSpan={5}>
+                <span className="faint small">
+                  Markup {money(byKind("markup"))} · Fees {money(byKind("fee"))} · Pass-through {money(byKind("cost"))}
+                </span>
+              </td>
+              <td className="num strong">{money(total)}</td>
+              {editable && <td />}
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      {editable && (
+        <div className="row sheet-add">
+          <button type="button" onClick={() => add()}>
+            <Plus size={16} strokeWidth={1.75} aria-hidden="true" /> Add a line
           </button>
+          <div className="chips" role="group" aria-label="Quick add">
+            {PRESETS.map((p) => (
+              <button key={p.label} type="button" className="chip" onClick={() => add(p)}>
+                {p.label}
+              </button>
+            ))}
+          </div>
         </div>
-        {state.error && <p className="notice error" role="alert">{state.error}</p>}
-      </form>
+      )}
     </div>
   );
 }

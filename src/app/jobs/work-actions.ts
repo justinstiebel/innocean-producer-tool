@@ -263,6 +263,61 @@ export async function updateAgencyCost(_prev: FormState, form: FormData): Promis
   return { ok: "Saved." };
 }
 
+const UNITS = ["flat", "day", "hour", "item", "percent"] as const;
+type Unit = (typeof UNITS)[number];
+
+// One line of the bottom-line sheet, added or changed. The sheet works out
+// the amount (quantity x rate, or a percentage of production) as you type;
+// the server checks it is a sane number.
+export async function saveAgencyLine(form: FormData): Promise<{ ok?: true; id?: string; error?: string }> {
+  const { supabase, profile, limited } = await signedInWriter();
+  if (limited) return { error: TOO_FAST };
+  const jobId = uuid.safeParse(str(form, "job_id"));
+  if (!jobId.success) return { error: "Unknown job." };
+  const rawId = str(form, "id");
+  const id = rawId ? uuid.safeParse(rawId) : null;
+  if (id && !id.success) return { error: "Unknown line." };
+  const label = (str(form, "label") ?? "").trim();
+  if (!label) return { error: "Say what the line is for." };
+  if (label.length > 200) return { error: "Keep the description under 200 characters." };
+  const unit = (UNITS as readonly string[]).includes(str(form, "unit") ?? "") ? (str(form, "unit") as Unit) : "flat";
+  const qty = money(str(form, "quantity") || "1", "Quantity");
+  const rate = money(str(form, "rate"), "Rate");
+  const amount = money(str(form, "amount"), "Amount");
+  const err = qty.error ?? rate.error ?? amount.error;
+  if (err) return { error: err };
+  if ((qty.value ?? 1) >= 100000) return { error: "Quantity: that is too large." };
+  const total = unit === "percent" || rate.value == null ? amount.value : Math.round((qty.value ?? 1) * rate.value * 100) / 100;
+  if (total == null) return { error: "Enter a rate or an amount." };
+  const position = Math.max(0, Math.min(9999, Number(str(form, "position")) || 0));
+  const row = { label, kind: agencyKind(str(form, "kind")), unit, quantity: qty.value ?? 1, rate: unit === "percent" ? null : rate.value, amount_net: total, position };
+
+  if (id?.success) {
+    const { data, error } = await supabase.from("agency_costs").update(row).eq("id", id.data).select("id");
+    if (error) return { error: dbError(error.message, { action: "saveAgencyLine", user: profile.id }) };
+    if (!data?.length) return { error: "You don't have permission to change this line." };
+    revalidatePath(`/jobs/${jobId.data}`, "layout");
+    return { ok: true, id: id.data };
+  }
+  const { data, error } = await supabase.from("agency_costs").insert({ job_id: jobId.data, ...row }).select("id").single();
+  if (error) return { error: dbError(error.message, { action: "saveAgencyLine", user: profile.id }) };
+  revalidatePath(`/jobs/${jobId.data}`, "layout");
+  return { ok: true, id: data.id };
+}
+
+export async function removeAgencyLine(form: FormData): Promise<{ ok?: true; error?: string }> {
+  const { supabase, profile, limited } = await signedInWriter();
+  if (limited) return { error: TOO_FAST };
+  const jobId = uuid.safeParse(str(form, "job_id"));
+  const id = uuid.safeParse(str(form, "id"));
+  if (!jobId.success || !id.success) return { error: "Unknown line." };
+  const { data, error } = await supabase.from("agency_costs").delete().eq("id", id.data).select("id");
+  if (error) return { error: dbError(error.message, { action: "removeAgencyLine", user: profile.id }) };
+  if (!data?.length) return { error: "You don't have permission to remove this line." };
+  revalidatePath(`/jobs/${jobId.data}`, "layout");
+  return { ok: true };
+}
+
 export async function deleteAgencyCost(form: FormData): Promise<void> {
   const { supabase, profile, limited } = await signedInWriter();
   const jobId = uuid.safeParse(str(form, "job_id"));
