@@ -325,19 +325,20 @@ ok("details and activity are folded; status change, upload and teammate are logg
 
 // Phase 3: treatments and the client view.
 {
-  await p.goto(`${jobUrl}/files`);
-  await p.selectOption('form:has(input[type="file"]) select', "treatment");
-  await p.setInputFiles('input[type="file"]', { name: "North treatment.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% treatment\n") });
-  await p.click('button:has-text("Upload")');
-  await p.waitForSelector("text=Uploaded North treatment.pdf");
-
+  // One step: upload the file inside the Add form.
   await p.goto(`${jobUrl}/treatments`);
   await p.fill('#add input[name="vendor"]', "North Films");
   await p.selectOption('#add select[name="bid_id"]', { label: "North Films" });
+  await p.setInputFiles('#add input[type="file"]', { name: "North treatment.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% treatment\n") });
   await p.click('button:has-text("Add treatment")');
-  await p.waitForSelector("section >> text=North treatment.pdf");
+  await p.waitForSelector(".treatment-row >> text=North Films");
+  await p.waitForSelector(".treatment-row >> text=To summarise");
+  // The list stays a list: the breakdown opens on a click.
+  await p.click(".treatment-row >> text=North Films");
+  await p.waitForSelector("h1 >> text=North Films");
+  await p.waitForSelector(".file-chip >> text=North treatment.pdf");
   // No API key locally: the manual route is offered instead of AI.
-  await p.waitForSelector("text=AI summaries can be switched on later");
+  await p.waitForSelector("text=Write a short, neutral one below");
   assert.equal(await p.locator('button:has-text("Summarise with AI")').count(), 0);
   await p.click('summary:has-text("Write the summary")');
   await p.fill('input[name="logline"]', "A family drives to the coast at dawn, told in one take.");
@@ -464,8 +465,10 @@ ok("account person sees the job read-only, no upload, no team changes");
   await a.goto(`${jobUrl}/client`);
   await a.waitForSelector(".option >> text=North Films");
   await a.goto(`${jobUrl}/treatments`);
-  await a.waitForSelector(".logline");
   assert.equal(await a.locator('button:has-text("Add treatment")').count(), 0);
+  await a.click(".treatment-row >> text=North Films");
+  await a.waitForSelector(".logline");
+  assert.equal(await a.locator('summary:has-text("Correct the summary")').count(), 0);
   ok("account opens the client view and reads treatments, without editing");
   await a.goto(`${jobUrl}/timings`);
   await a.waitForSelector(".timing >> text=Pre-production meeting");

@@ -562,3 +562,14 @@ dl.role-guide dd { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
 .brief-doc ul { margin: 0 0 10px; padding-left: 20px; }
 .brief-doc li { margin: 2px 0; }
 .older-text summary { cursor: pointer; color: var(--muted); }
+
+/* Treatments list */
+.treatment-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--raised); }
+.treatment-list li + li { border-top: 1px solid var(--border); }
+.treatment-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 14px; align-items: center; padding: 14px 16px; color: inherit; text-decoration: none; }
+.treatment-row:hover { background: var(--hover); }
+.treatment-text { display: grid; gap: 2px; min-width: 0; }
+.clamp-1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag.faint { color: var(--faint); }
+.back-link { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); text-decoration: none; margin-bottom: 4px; }
+.back-link:hover { color: var(--text); }

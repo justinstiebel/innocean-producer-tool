@@ -45,7 +45,7 @@ export async function addTreatment(_prev: FormState, form: FormData): Promise<Fo
     if (/duplicate key/i.test(error.message)) return { error: "That file is already listed as a treatment.", values: typed(form) };
     return { error: dbError(error.message, { action: "addTreatment", user: profile.id }), values: typed(form) };
   }
-  revalidatePath(`/jobs/${parsed.data.job_id}/treatments`);
+  revalidatePath(`/jobs/${parsed.data.job_id}`, "layout");
   return { ok: "Treatment added." };
 }
 
@@ -94,7 +94,7 @@ export async function summarizeTreatment(_prev: FormState, form: FormData): Prom
     .eq("id", treatment.id);
   if (error) return { error: dbError(error.message, { action: "summarizeTreatment", user: profile.id }) };
 
-  revalidatePath(`/jobs/${treatment.job_id}/treatments`);
+  revalidatePath(`/jobs/${treatment.job_id}`, "layout");
   return { ok: "Summary written. Read it through before it goes to the client." };
 }
 
@@ -126,7 +126,7 @@ export async function saveSummaryText(_prev: FormState, form: FormData): Promise
     .update({ summary, summary_source: "manual" })
     .eq("id", parsed.data.id);
   if (error) return { error: dbError(error.message, { action: "saveSummaryText", user: profile.id }), values: typed(form) };
-  revalidatePath(`/jobs/${parsed.data.job_id}/treatments`);
+  revalidatePath(`/jobs/${parsed.data.job_id}`, "layout");
   return { ok: "Summary saved." };
 }
 
@@ -143,6 +143,6 @@ export async function deleteTreatment(form: FormData): Promise<void> {
   if (limited || !jobId.success || !id.success) redirect("/jobs");
   const { error } = await supabase.from("treatments").delete().eq("id", id.data);
   if (error) dbError(error.message, { action: "deleteTreatment", user: profile.id });
-  revalidatePath(`/jobs/${jobId.data}/treatments`);
+  revalidatePath(`/jobs/${jobId.data}`, "layout");
   redirect(`/jobs/${jobId.data}/treatments`);
 }
