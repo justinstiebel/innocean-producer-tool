@@ -4,7 +4,7 @@ import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Import, MapPin, 
 import { Accordion, Section } from "@/components/Section";
 import { ImportCalendarForm, TimingForm } from "@/components/TimingForm";
 import { requireUser } from "@/lib/session";
-import { canEditJob, personName } from "@/lib/domain";
+import { canEditJob, personName, seesAllJobs } from "@/lib/domain";
 import {
   TIMEZONE,
   TIMING_KIND_LABELS,
@@ -52,7 +52,7 @@ export default async function TimingsPage({
   const all = (tData ?? []) as TimingRow[];
   const members = (mData ?? []) as JobMemberRow[];
   const myRole = members.find((m) => m.user_id === profile.id)?.role ?? null;
-  const editable = canEditJob({ role: myRole, isAdmin: profile.is_admin });
+  const editable = canEditJob({ role: myRole, isAdmin: seesAllJobs(profile) });
 
   const { data: peopleData } = members.length
     ? await supabase.from("profiles").select("*").in("id", members.map((m) => m.user_id))

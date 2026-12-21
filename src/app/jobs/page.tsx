@@ -18,7 +18,7 @@ export default async function JobsPage() {
         <div className="spread">
           <div className="page-head">
             <h1>Jobs</h1>
-            <p className="muted">{profile.is_admin ? "Every job at INNOCEAN, most recent first." : "Jobs you’re on, most recent first."}</p>
+            <p className="muted">{profile.is_admin || profile.is_head ? "Every job at INNOCEAN, most recent first." : "Jobs you’re on, most recent first."}</p>
           </div>
           {rows.length > 0 && (
             <Link href="/jobs/new" className="button">

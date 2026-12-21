@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { Lock } from "lucide-react";
 import { PrintButton } from "@/components/PrintButton";
 import { requireUser } from "@/lib/session";
-import { canSeeCosts, formatMoney } from "@/lib/domain";
+import { canSeeCosts, formatMoney, seesAllJobs } from "@/lib/domain";
 import { COST_CATEGORIES, COST_CATEGORY_LABELS, sumLines } from "@/lib/costs";
 import { readSummary } from "@/lib/treatments";
 import type { AgencyCostRow, BidLineRow, BidRow, CostCategory, JobRow, TreatmentRow } from "@/lib/database.types";
@@ -20,7 +20,7 @@ export default async function ClientViewPage({ params }: { params: Promise<{ id:
   if (!jobData) notFound();
   const job = jobData as JobRow;
   const { data: me } = await supabase.from("job_members").select("role").eq("job_id", id).eq("user_id", profile.id).maybeSingle();
-  const viewer = { role: me?.role ?? null, isAdmin: profile.is_admin };
+  const viewer = { role: me?.role ?? null, isAdmin: seesAllJobs(profile) };
 
   if (!canSeeCosts(viewer)) {
     return (

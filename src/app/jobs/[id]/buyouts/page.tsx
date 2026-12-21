@@ -4,7 +4,7 @@ import { Accordion, Section } from "@/components/Section";
 import { BuyoutForm } from "@/components/BuyoutForm";
 import { BuyoutSummary } from "@/components/BuyoutList";
 import { requireUser } from "@/lib/session";
-import { canEditJob, formatMoney } from "@/lib/domain";
+import { canEditJob, formatMoney, seesAllJobs } from "@/lib/domain";
 import { buyoutStatus, sortByUrgency, todayIso } from "@/lib/buyouts";
 import type { BuyoutRow, JobFileRow, JobRole, JobRow } from "@/lib/database.types";
 import { deleteBuyout } from "../../buyout-actions";
@@ -25,7 +25,7 @@ export default async function JobBuyoutsPage({ params }: { params: Promise<{ id:
     supabase.rpc("can_see_costs", { p_job_id: id }),
   ]);
   const myRole = (mData as { role: JobRole } | null)?.role ?? null;
-  const editable = canEditJob({ role: myRole, isAdmin: profile.is_admin });
+  const editable = canEditJob({ role: myRole, isAdmin: seesAllJobs(profile) });
 
 
   if (!seeCosts) {

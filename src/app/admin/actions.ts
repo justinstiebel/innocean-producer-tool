@@ -83,7 +83,9 @@ export async function setAdmin(form: FormData): Promise<void> {
   const { supabase, profile, limited } = await admin();
   const user = uuid.safeParse(str(form, "user_id"));
   if (limited || !user.success) return;
-  const { error } = await supabase.rpc("admin_set_admin", { p_user: user.data, p_admin: str(form, "admin") === "yes" });
+  const level = str(form, "access");
+  if (level !== "regular" && level !== "head" && level !== "admin") return;
+  const { error } = await supabase.rpc("admin_set_access", { p_user: user.data, p_access: level });
   if (error) dbError(error.message, { action: "setAdmin", user: profile.id });
   revalidatePath("/admin");
 }

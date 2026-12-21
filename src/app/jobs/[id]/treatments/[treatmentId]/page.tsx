@@ -6,7 +6,7 @@ import { SummarizeForm, SummaryTextForm } from "@/components/TreatmentForms";
 import { TreatmentSummaryView } from "@/components/TreatmentSummaryView";
 import { requireUser } from "@/lib/session";
 import { aiEnabled } from "@/lib/ai";
-import { canEditJob, canSeeCosts, formatDateTime } from "@/lib/domain";
+import { canEditJob, canSeeCosts, formatDateTime, seesAllJobs } from "@/lib/domain";
 import { BRIEF_KIND_LABELS } from "@/lib/costs";
 import { readSummary } from "@/lib/treatments";
 import type { BidRow, BriefRow, JobFileRow, JobRow, TreatmentRow } from "@/lib/database.types";
@@ -31,7 +31,7 @@ export default async function TreatmentPage({ params }: { params: Promise<{ id: 
   if (!jobData || !tData) notFound();
   const job = jobData as JobRow;
   const t = tData as TreatmentRow;
-  const viewer = { role: me?.role ?? null, isAdmin: profile.is_admin };
+  const viewer = { role: me?.role ?? null, isAdmin: seesAllJobs(profile) };
   const editable = canEditJob(viewer);
 
   const [{ data: fData }, bidResult] = await Promise.all([

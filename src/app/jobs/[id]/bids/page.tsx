@@ -5,7 +5,7 @@ import { NewBidForm } from "@/components/BidForms";
 import { BottomLine } from "@/components/BottomLine";
 import { Section } from "@/components/Section";
 import { requireUser } from "@/lib/session";
-import { canEditJob, canSeeCosts, formatMoney } from "@/lib/domain";
+import { canEditJob, canSeeCosts, formatMoney, seesAllJobs } from "@/lib/domain";
 import { BID_STATUS_LABELS, COST_CATEGORY_LABELS, compareBids, type BidInput } from "@/lib/costs";
 import type { AgencyCostRow, BidLineRow, BidRow, CostCategory, JobRow } from "@/lib/database.types";
 
@@ -21,7 +21,7 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
   const job = jobData as JobRow;
 
   const { data: me } = await supabase.from("job_members").select("role").eq("job_id", id).eq("user_id", profile.id).maybeSingle();
-  const viewer = { role: me?.role ?? null, isAdmin: profile.is_admin };
+  const viewer = { role: me?.role ?? null, isAdmin: seesAllJobs(profile) };
 
   if (!canSeeCosts(viewer)) {
     return (

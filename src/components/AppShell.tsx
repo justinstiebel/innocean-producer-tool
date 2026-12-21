@@ -14,7 +14,7 @@ export async function AppShell({ children }: { children: React.ReactNode }) {
     .limit(200);
 
   return (
-    <ShellFrame person={{ name: personName(profile), email: profile.email }} isAdmin={profile.is_admin} jobs={jobs ?? []}>
+    <ShellFrame person={{ name: personName(profile), email: profile.email }} isAdmin={profile.is_admin} isHead={profile.is_head} jobs={jobs ?? []}>
       {children}
     </ShellFrame>
   );
