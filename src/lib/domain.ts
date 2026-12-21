@@ -30,9 +30,9 @@ export const STATUS_LABELS: Record<JobStatus, string> = {
   briefing: "Briefing",
   bidding: "Bidding",
   awarded: "Awarded",
-  in_production: "In production",
-  delivered: "Delivered",
-  closed: "Closed",
+  in_production: "Live",
+  delivered: "Wrapping",
+  closed: "Completed",
 };
 
 export const BIDDING_LABELS: Record<BiddingMode, string> = {
@@ -69,7 +69,19 @@ export const FILE_KINDS = Object.keys(FILE_KIND_LABELS) as FileKind[];
 // will be allowed. The database stays the authority.
 // ---------------------------------------------------------------------------
 
+// isAdmin here means "sees every job": an admin or the Head of Production.
 export type Viewer = { role: JobRole | null; isAdmin: boolean };
+
+export type AccessLevel = "regular" | "head" | "admin";
+export const ACCESS_LABELS: Record<AccessLevel, string> = { regular: "Regular", head: "Head of Production", admin: "Admin" };
+
+export function accessOf(p: { is_admin: boolean; is_head?: boolean | null }): AccessLevel {
+  return p.is_admin ? "admin" : p.is_head ? "head" : "regular";
+}
+
+export function seesAllJobs(p: { is_admin: boolean; is_head?: boolean | null }): boolean {
+  return p.is_admin || Boolean(p.is_head);
+}
 
 export function canEditJob(v: Viewer): boolean {
   return v.isAdmin || v.role === "producer";

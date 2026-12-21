@@ -335,6 +335,24 @@ select public.admin_set_admin('00000000-0000-0000-0000-0000000000b1', true);
 select pg_temp.check((select is_admin from public.profiles where id = '00000000-0000-0000-0000-0000000000b1'), 'admin makes someone admin');
 select public.admin_set_admin('00000000-0000-0000-0000-0000000000b1', false);
 select pg_temp.refused($$select public.admin_set_admin('00000000-0000-0000-0000-0000000000a1', false)$$, 'the last admin stays');
+select pg_temp.refused($$select public.admin_set_access('00000000-0000-0000-0000-0000000000a1', 'head')$$, 'the last admin stays admin');
+select public.admin_set_access('00000000-0000-0000-0000-0000000000e1', 'head');
+select pg_temp.check((select is_head and not is_admin from public.profiles where id = '00000000-0000-0000-0000-0000000000e1'), 'admin makes someone Head of Production');
+reset role;
+
+-- Head of Production sees and runs every job, but not people or sign-in.
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false);
+set role authenticated;
+select pg_temp.check((select count(*) > 0 from public.jobs), 'head sees every job');
+select pg_temp.check(public.can_edit_job('11111111-1111-1111-1111-111111111111') and public.can_see_costs('11111111-1111-1111-1111-111111111111'), 'head can run any job and see its costs');
+select pg_temp.refused($$select public.admin_set_access('00000000-0000-0000-0000-0000000000e1', 'admin')$$, 'head cannot make themselves admin');
+select pg_temp.refused($$select * from public.admin_sign_in_list()$$, 'head cannot read the sign-in list');
+select pg_temp.refused($$update public.profiles set is_head = false where id = auth.uid()$$, 'nobody sets their own level');
+reset role;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
+set role authenticated;
+select public.admin_set_access('00000000-0000-0000-0000-0000000000e1', 'regular');
 reset role;
 
 -- Outsider (allowed domain, not on the job) ------------------------------------

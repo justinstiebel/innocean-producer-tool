@@ -4,7 +4,7 @@ import { ChevronRight, Clapperboard, Columns3, Plus } from "lucide-react";
 import { Section } from "@/components/Section";
 import { AddTreatmentForm } from "@/components/TreatmentForms";
 import { requireUser } from "@/lib/session";
-import { canEditJob, canSeeCosts } from "@/lib/domain";
+import { canEditJob, canSeeCosts, seesAllJobs } from "@/lib/domain";
 import { readSummary } from "@/lib/treatments";
 import type { BidRow, JobFileRow, JobRow, TreatmentRow } from "@/lib/database.types";
 
@@ -26,7 +26,7 @@ export default async function TreatmentsPage({ params }: { params: Promise<{ id:
   ]);
   if (!jobData) notFound();
   const job = jobData as JobRow;
-  const viewer = { role: me?.role ?? null, isAdmin: profile.is_admin };
+  const viewer = { role: me?.role ?? null, isAdmin: seesAllJobs(profile) };
   const editable = canEditJob(viewer);
   const treatments = (tData ?? []) as TreatmentRow[];
   const files = (fData ?? []) as JobFileRow[];

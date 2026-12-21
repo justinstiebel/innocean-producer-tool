@@ -29,6 +29,7 @@ import {
   initials,
   nextStep,
   personName,
+  seesAllJobs,
 } from "@/lib/domain";
 import { bottomLine, compareBids, type BidInput } from "@/lib/costs";
 import { formatWhen } from "@/lib/timings";
@@ -141,7 +142,7 @@ export default async function JobPage({
   const names = Object.fromEntries([...people].map(([k, p]) => [k, personName(p)]));
 
   const myRole = members.find((m) => m.user_id === profile.id)?.role ?? null;
-  const viewer = { role: myRole, isAdmin: profile.is_admin };
+  const viewer = { role: myRole, isAdmin: seesAllJobs(profile) };
   const editable = canEditJob(viewer);
   const costs = canSeeCosts(viewer);
   const step = nextStep({
@@ -255,7 +256,7 @@ export default async function JobPage({
         </div>
         <div className="meta">
           {meta.length ? meta.map((m, i) => <span key={i} className={i ? "dot-sep" : undefined}>{m}</span>) : <span>No job number yet</span>}
-          <span className="dot-sep">You: {myRole ? ROLE_LABELS[myRole] : profile.is_admin ? "Head of Production" : "–"}</span>
+          <span className="dot-sep">You: {myRole ? ROLE_LABELS[myRole] : profile.is_admin ? "Admin" : profile.is_head ? "Head of Production" : "–"}</span>
         </div>
       </div>
 

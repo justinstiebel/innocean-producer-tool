@@ -5,7 +5,7 @@ import { BriefForm } from "@/components/BriefForm";
 import { BriefUpload } from "@/components/BriefUpload";
 import { Accordion, Section } from "@/components/Section";
 import { requireUser } from "@/lib/session";
-import { canAddBrief, formatDateTime, personName } from "@/lib/domain";
+import { canAddBrief, formatDateTime, personName, seesAllJobs } from "@/lib/domain";
 import { BRIEF_KINDS, BRIEF_KIND_HINTS, BRIEF_KIND_LABELS } from "@/lib/costs";
 import { briefBlocks } from "@/lib/briefs";
 import { aiEnabled } from "@/lib/ai";
@@ -47,7 +47,7 @@ export default async function BriefsPage({ params }: { params: Promise<{ id: str
   const job = jobData as JobRow;
   const briefs = (briefData ?? []) as BriefRow[];
   const files = new Map(((fileData ?? []) as JobFileRow[]).map((f) => [f.id, f]));
-  const viewer = { role: me?.role ?? null, isAdmin: profile.is_admin };
+  const viewer = { role: me?.role ?? null, isAdmin: seesAllJobs(profile) };
   const aiOn = aiEnabled();
 
   const authorIds = [...new Set(briefs.map((b) => b.created_by).filter(Boolean) as string[])];

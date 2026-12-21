@@ -3,7 +3,7 @@ import { FileText, Upload } from "lucide-react";
 import { FileUpload } from "@/components/FileUpload";
 import { Section } from "@/components/Section";
 import { requireUser } from "@/lib/session";
-import { FILE_KIND_LABELS, FILE_STAGES, canEditJob, formatBytes, formatDateTime, personName, uploadableKinds } from "@/lib/domain";
+import { FILE_KIND_LABELS, FILE_STAGES, canEditJob, formatBytes, formatDateTime, personName, uploadableKinds, seesAllJobs } from "@/lib/domain";
 import type { JobFileRow, JobRow, ProfileRow } from "@/lib/database.types";
 import { deleteFile } from "../../actions";
 
@@ -23,7 +23,7 @@ export default async function FilesPage({ params, searchParams }: { params: Prom
   if (!jobData) notFound();
   const job = jobData as JobRow;
   const files = (fData ?? []) as JobFileRow[];
-  const viewer = { role: me?.role ?? null, isAdmin: profile.is_admin };
+  const viewer = { role: me?.role ?? null, isAdmin: seesAllJobs(profile) };
   const editable = canEditJob(viewer);
   const kinds = uploadableKinds(viewer);
 

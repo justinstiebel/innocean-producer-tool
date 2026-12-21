@@ -4,7 +4,7 @@ import { ArrowLeft, ReceiptText, Trash2 } from "lucide-react";
 import { BidEditForm } from "@/components/BidForms";
 import { Accordion, Section } from "@/components/Section";
 import { requireUser } from "@/lib/session";
-import { canEditJob, canSeeCosts } from "@/lib/domain";
+import { canEditJob, canSeeCosts, seesAllJobs } from "@/lib/domain";
 import { BID_STATUS_LABELS } from "@/lib/costs";
 import type { BidLineRow, BidRow, CostCategory, JobFileRow, JobRow } from "@/lib/database.types";
 import { deleteBid } from "../../../work-actions";
@@ -30,7 +30,7 @@ export default async function BidPage({
   const job = jobData as JobRow;
 
   const { data: me } = await supabase.from("job_members").select("role").eq("job_id", id).eq("user_id", profile.id).maybeSingle();
-  const viewer = { role: me?.role ?? null, isAdmin: profile.is_admin };
+  const viewer = { role: me?.role ?? null, isAdmin: seesAllJobs(profile) };
   if (!canSeeCosts(viewer)) notFound();
 
   const [{ data: bidData }, { data: lineData }, { data: fileData }] = await Promise.all([

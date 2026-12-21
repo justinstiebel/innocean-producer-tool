@@ -2,6 +2,8 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { BRIEF_TEXT_SYSTEM, briefTextPrompt } from "@/lib/briefs";
+import { z } from "zod";
+import { OVERVIEW_SYSTEM, overviewPrompt, type JobFacts } from "@/lib/overview";
 import { SUMMARY_SYSTEM, summaryPrompt, treatmentSummarySchema, type TreatmentSummary } from "@/lib/treatments";
 
 // Claude runs on the server only. With no ANTHROPIC_API_KEY set the AI
@@ -113,5 +115,41 @@ export async function briefPdfToText(pdf: Uint8Array, kindLabel: string): Promis
     }
     console.error(JSON.stringify({ ai_error: "unknown", message: String(error), task: "brief_text" }));
     return { error: "The file couldn't be read automatically." };
+  }
+}
+
+const jobStatusSchema = z.object({
+  jobs: z.array(z.object({ id: z.string(), summary: z.string() })),
+});
+
+export type JobStatusResult = { summaries: Map<string, string> } | { error: string };
+
+// One request for the whole board: a short, factual status line per job.
+export async function summarizeJobs(jobs: (JobFacts & { flags: string[] })[], today: string): Promise<JobStatusResult> {
+  if (!aiEnabled()) return { error: "AI summaries are switched off on this site." };
+  if (!jobs.length) return { summaries: new Map() };
+  try {
+    const response = await anthropic().beta.messages.parse({
+      model: MODEL,
+      max_tokens: 16000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "low", format: betaZodOutputFormat(jobStatusSchema) },
+      system: OVERVIEW_SYSTEM,
+      messages: [{ role: "user", content: overviewPrompt(jobs, today) }],
+    });
+    if (response.stop_reason === "refusal") return { error: "The summaries couldn't be written. Try again later." };
+    const parsed = response.parsed_output ? jobStatusSchema.safeParse(response.parsed_output) : null;
+    if (!parsed?.success) return { error: "The summaries came back incomplete. Try again." };
+    const ids = new Set(jobs.map((j) => j.id));
+    return { summaries: new Map(parsed.data.jobs.filter((j) => ids.has(j.id) && j.summary.trim()).map((j) => [j.id, j.summary.trim().slice(0, 1200)])) };
+  } catch (error) {
+    if (error instanceof Anthropic.RateLimitError) return { error: "The AI service is busy. Try again in a minute." };
+    if (error instanceof Anthropic.APIError) {
+      console.error(JSON.stringify({ ai_error: error.status, message: error.message, task: "job_status" }));
+      return { error: "The AI service didn't answer. Try again later." };
+    }
+    console.error(JSON.stringify({ ai_error: "unknown", message: String(error), task: "job_status" }));
+    return { error: "Something went wrong writing the summaries. Try again." };
   }
 }

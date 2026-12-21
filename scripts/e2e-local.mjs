@@ -559,8 +559,30 @@ ok("account person can open job files");
   const { error: allowed } = await admin.auth.admin.createUser({ email: `freelancer.${run}@gmail.com`, email_confirm: true });
   assert.ifError(allowed);
   await shot(p, "16-admin");
+
+  // Head of Production: set by an admin, sees the board of all jobs.
+  const accessSel = `li.admin-person:has-text("${users.account}") select[name="access"]`;
+  await p.selectOption(accessSel, "head");
+  let acc = null;
+  for (let i = 0; i < 40 && !acc?.is_head; i++) {
+    await p.waitForTimeout(250);
+    acc = (await admin.from("profiles").select("is_head, is_admin").eq("email", users.account).single()).data;
+  }
+  assert.ok(acc.is_head && !acc.is_admin);
+  await a.goto(`${APP}/overview`);
+  await a.waitForSelector("h1 >> text=All jobs at a glance");
+  await a.waitForSelector(`.board-job >> text=${jobNumber}`);
+  await a.waitForSelector(`.producer-load >> text=${fullNames.producer}`);
+  await a.waitForSelector('a.nav-item:has-text("All jobs at a glance")');
+  assert.equal(await a.locator('a.nav-item:has-text("Admin")').count(), 0);
+  await shot(a, "17-overview");
+  await admin.from("profiles").update({ is_head: false }).eq("id", (await admin.from("profiles").select("id").eq("email", users.account).single()).data.id);
+  ok("admin makes someone Head of Production; they see every job on one board");
+
   await admin.from("profiles").update({ is_admin: false }).eq("id", me.id);
   await a.goto(`${APP}/admin`);
+  await a.waitForSelector("text=could not be found");
+  await a.goto(`${APP}/overview`);
   await a.waitForSelector("text=could not be found");
   ok("admin manages people, sign-in and jobs; others can't open Admin");
 }

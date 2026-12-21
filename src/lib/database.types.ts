@@ -48,6 +48,7 @@ export type ProfileRow = {
   email: string;
   full_name: string | null;
   is_admin: boolean;
+  is_head: boolean;
   created_at: string;
 };
 
@@ -156,6 +157,13 @@ export type TimingRow = {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+};
+
+export type JobAiStatusRow = {
+  job_id: string;
+  summary: string;
+  generated_at: string;
+  generated_by: string | null;
 };
 
 export type PersonRow = {
@@ -297,6 +305,11 @@ export type Database = {
           source?: string | null;
         }
       >;
+      job_ai_status: Table<
+        JobAiStatusRow,
+        { job_id: string; summary: string; generated_at?: string; generated_by?: string },
+        { summary?: string; generated_at?: string; generated_by?: string }
+      >;
       people: Table<
         PersonRow,
         { email: string; full_name?: string | null; title?: string | null; company?: string | null; phone?: string | null },
@@ -320,6 +333,8 @@ export type Database = {
       can_see_costs: { Args: { p_job_id: string }; Returns: boolean };
       can_manage_people: { Args: Record<string, never>; Returns: boolean };
       admin_set_admin: { Args: { p_user: string; p_admin: boolean }; Returns: undefined };
+      admin_set_access: { Args: { p_user: string; p_access: "regular" | "head" | "admin" }; Returns: undefined };
+      sees_all_jobs: { Args: Record<string, never>; Returns: boolean };
       admin_sign_in_list: { Args: Record<string, never>; Returns: { kind: "domain" | "email"; value: string; note: string | null }[] };
       admin_allow: { Args: { p_value: string; p_note?: string | null }; Returns: undefined };
       admin_disallow: { Args: { p_value: string }; Returns: undefined };

@@ -4,7 +4,7 @@ import { AddMemberForm } from "@/components/AddMemberForm";
 import { Section } from "@/components/Section";
 import { RoleSelect } from "@/components/RoleSelect";
 import { requireUser } from "@/lib/session";
-import { ROLE_HINTS, ROLE_LABELS, ROLES, canEditJob, initials, personName } from "@/lib/domain";
+import { ROLE_HINTS, ROLE_LABELS, ROLES, canEditJob, initials, personName, seesAllJobs } from "@/lib/domain";
 import type { JobInviteRow, JobMemberRow, JobRow, PersonRow, ProfileRow } from "@/lib/database.types";
 import { changeMemberRole, removeInvite, removeMember } from "../../actions";
 
@@ -38,7 +38,7 @@ export default async function TeamPage({ params, searchParams }: { params: Promi
   );
 
   const myRole = members.find((m) => m.user_id === profile.id)?.role ?? null;
-  const editable = canEditJob({ role: myRole, isAdmin: profile.is_admin });
+  const editable = canEditJob({ role: myRole, isAdmin: seesAllJobs(profile) });
 
   return (
     <div className="stack-lg">
