@@ -63,6 +63,7 @@ export type JobRow = {
   status: JobStatus;
   bidding_mode: BiddingMode;
   budget_target_net: number | null;
+  client_price_net: number | null;
   currency: string;
   cost_approval: CostApproval;
   notes: string | null;
@@ -302,6 +303,35 @@ export type AgencyCostRow = {
   job_id: string;
   label: string;
   amount_net: number;
+  kind: "markup" | "fee" | "cost";
+  created_by: string | null;
+  created_at: string;
+};
+
+export type FreelancerRow = {
+  id: string;
+  name: string;
+  email: string | null;
+  buy_rate: number;
+  sell_rate: number;
+  currency: string;
+  notes: string | null;
+  active: boolean;
+  created_by: string | null;
+  created_at: string;
+};
+
+export type FreelancerBookingRow = {
+  id: string;
+  freelancer_id: string;
+  job_id: string;
+  starts_on: string | null;
+  ends_on: string | null;
+  days_sold: number;
+  days_worked: number | null;
+  buy_rate: number;
+  sell_rate: number;
+  notes: string | null;
   created_by: string | null;
   created_at: string;
 };
@@ -335,7 +365,17 @@ export type Database = {
         { bid_id: string; job_id: string; category: CostCategory; amount_net: number; note?: string | null },
         { amount_net?: number; note?: string | null }
       >;
-      agency_costs: Table<AgencyCostRow, { job_id: string; label: string; amount_net: number }, { label?: string; amount_net?: number }>;
+      agency_costs: Table<AgencyCostRow, { job_id: string; label: string; amount_net: number; kind?: AgencyCostRow["kind"] }, { label?: string; amount_net?: number; kind?: AgencyCostRow["kind"] }>;
+      freelancers: Table<
+        FreelancerRow,
+        Pick<FreelancerRow, "name" | "buy_rate" | "sell_rate"> & Partial<Pick<FreelancerRow, "email" | "currency" | "notes" | "active">>,
+        Partial<Pick<FreelancerRow, "name" | "email" | "buy_rate" | "sell_rate" | "currency" | "notes" | "active">>
+      >;
+      freelancer_bookings: Table<
+        FreelancerBookingRow,
+        Pick<FreelancerBookingRow, "freelancer_id" | "job_id" | "days_sold" | "buy_rate" | "sell_rate"> & Partial<Pick<FreelancerBookingRow, "starts_on" | "ends_on" | "days_worked" | "notes">>,
+        Partial<Pick<FreelancerBookingRow, "starts_on" | "ends_on" | "days_sold" | "days_worked" | "buy_rate" | "sell_rate" | "notes">>
+      >;
       timings: Table<
         TimingRow,
         {

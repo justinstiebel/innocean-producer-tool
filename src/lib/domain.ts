@@ -202,6 +202,17 @@ export const jobSchema = z.object({
       }
       return n;
     }),
+  client_price_net: z
+    .string()
+    .optional()
+    .transform((s, ctx) => {
+      const n = parseAmount(s ?? "");
+      if (Number.isNaN(n)) {
+        ctx.addIssue({ code: "custom", message: "Enter the client price as a number, like 280000." });
+        return z.NEVER;
+      }
+      return n;
+    }),
   notes: optionalText(4000),
 });
 
@@ -223,6 +234,7 @@ export function readJobForm(form: FormData) {
     cost_approval: get("cost_approval") || undefined,
     currency: get("currency") || undefined,
     budget_target_net: get("budget_target_net"),
+    client_price_net: get("client_price_net"),
     notes: get("notes"),
   });
 }
@@ -373,6 +385,7 @@ const FIELD_LABELS: Record<string, string> = {
   status: "status",
   bidding_mode: "bidding mode",
   budget_target_net: "budget target",
+  client_price_net: "client price",
   currency: "currency",
   cost_approval: "cost approval",
   notes: "notes",

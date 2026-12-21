@@ -331,6 +331,31 @@ select pg_temp.check((select count(*) = 0 from public.job_state), 'outsider sees
 select pg_temp.refused($$insert into public.ai_dismissals (user_id, job_id, fingerprint) values (auth.uid(), '11111111-1111-1111-1111-111111111111', 'x')$$, 'outsider cannot dismiss on a job they cannot see');
 reset role;
 
+-- Revenue: freelancers and bookings are for heads and admins only ------------------
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
+set role authenticated;
+update public.jobs set client_price_net = 250000 where id = '11111111-1111-1111-1111-111111111111';
+select pg_temp.check((select client_price_net = 250000 from public.jobs where id = '11111111-1111-1111-1111-111111111111'), 'producer sets the client price');
+select pg_temp.refused($$insert into public.freelancers (name, buy_rate, sell_rate) values ('Fred', 700, 850)$$, 'producer cannot add freelancers');
+select pg_temp.refused($$update public.agency_costs set kind = 'loud'$$, 'agency lines only take known kinds');
+reset role;
+update public.profiles set is_head = true where id = '00000000-0000-0000-0000-0000000000c1';
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false);
+set role authenticated;
+insert into public.freelancers (name, buy_rate, sell_rate) values ('Fred', 700, 850);
+insert into public.freelancer_bookings (freelancer_id, job_id, days_sold, buy_rate, sell_rate)
+  select id, '11111111-1111-1111-1111-111111111111', 10, 700, 850 from public.freelancers where name = 'Fred';
+select pg_temp.check((select count(*) = 1 from public.freelancer_bookings), 'head of production books a freelancer');
+select pg_temp.refused($$update public.freelancer_bookings set job_id = '11111111-1111-1111-1111-111111111111'$$, 'a booking cannot move to another job');
+reset role;
+update public.profiles set is_head = false where id = '00000000-0000-0000-0000-0000000000c1';
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
+set role authenticated;
+select pg_temp.check((select count(*) = 0 from public.freelancers), 'producer does not see freelancer rates');
+select pg_temp.check((select count(*) = 0 from public.freelancer_bookings), 'producer does not see bookings');
+select pg_temp.check((select count(*) = 0 from public.audit_log where entity like 'freelancer%'), 'freelancer rates stay out of the job activity log');
+reset role;
+
 -- Briefs as uploaded files ------------------------------------------------------------
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
 set role authenticated;

@@ -3,14 +3,24 @@
 import { useActionState, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { addAgencyCost, deleteAgencyCost, updateAgencyCost } from "@/app/jobs/work-actions";
+import { AGENCY_LINE_LABELS, type AgencyLineKind } from "@/lib/revenue";
 import type { FormState } from "@/lib/action-helpers";
 import { formatMoney, parseAmount } from "@/lib/domain";
 
 type Option = { id: string; vendor: string; total: number; followUps?: number; awarded: boolean; lowest: boolean };
-type Cost = { id: string; label: string; amount: number };
+type Cost = { id: string; label: string; amount: number; kind: AgencyLineKind };
 
 // Suggestions for the agency's own costs; a click fills the description.
-const PRESETS = ["Agency producer", "Travel to the shoot", "Edit suite hours", "Casting sessions", "Music search", "Usage and legal checks"];
+const PRESETS: [string, AgencyLineKind][] = [
+  ["Agency producer", "fee"],
+  ["Production markup", "markup"],
+  ["Travel to the shoot", "cost"],
+  ["Edit suite hours", "cost"],
+  ["Casting sessions", "cost"],
+  ["Music search", "fee"],
+  ["Usage and legal checks", "fee"],
+];
+const KINDS: AgencyLineKind[] = ["markup", "fee", "cost"];
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -140,12 +150,12 @@ function CostRow({
 }) {
   const [state, action, pending] = useActionState<FormState, FormData>(updateAgencyCost, {});
   const form = useRef<HTMLFormElement>(null);
-  const saved = useRef({ label: cost.label, amount: String(cost.amount) });
+  const saved = useRef({ label: cost.label, amount: String(cost.amount), kind: cost.kind });
 
   if (!editable) {
     return (
       <li className="agency-cost">
-        <span>{cost.label}</span>
+        <span>{cost.label} <span className="faint small">· {AGENCY_LINE_LABELS[cost.kind]}</span></span>
         <span className="money">{money(cost.amount)}</span>
       </li>
     );
@@ -156,8 +166,8 @@ function CostRow({
     const f = form.current;
     if (!f) return;
     const data = new FormData(f);
-    const now = { label: String(data.get("label") ?? ""), amount: String(data.get("amount") ?? "") };
-    if (now.label === saved.current.label && now.amount === saved.current.amount) return;
+    const now = { label: String(data.get("label") ?? ""), amount: String(data.get("amount") ?? ""), kind: String(data.get("kind") ?? "") as AgencyLineKind };
+    if (now.label === saved.current.label && now.amount === saved.current.amount && now.kind === saved.current.kind) return;
     saved.current = now;
     f.requestSubmit();
   };
@@ -168,6 +178,11 @@ function CostRow({
         <input type="hidden" name="job_id" value={jobId} />
         <input type="hidden" name="id" value={cost.id} />
         <input name="label" defaultValue={cost.label} maxLength={200} aria-label="What the cost is for" required />
+        <select name="kind" defaultValue={cost.kind} aria-label={`${cost.label} counts as`} onChange={saveIfChanged}>
+          {KINDS.map((k) => (
+            <option key={k} value={k}>{AGENCY_LINE_LABELS[k]}</option>
+          ))}
+        </select>
         <input
           name="amount"
           defaultValue={String(cost.amount)}
@@ -197,13 +212,14 @@ function CostRow({
 function AddCost({ jobId }: { jobId: string }) {
   const [state, action, pending] = useActionState<FormState, FormData>(addAgencyCost, {});
   const labelInput = useRef<HTMLInputElement>(null);
+  const kindSelect = useRef<HTMLSelectElement>(null);
   const v = (k: string) => (state.error ? state.values?.[k] ?? "" : "");
   return (
     <div className="inset">
       <form id="add-agency-cost" action={action} className="stack-sm">
         <input type="hidden" name="job_id" value={jobId} />
         <div className="chips" role="group" aria-label="Common agency costs">
-          {PRESETS.map((p) => (
+          {PRESETS.map(([p, k]) => (
             <button
               key={p}
               type="button"
@@ -213,6 +229,7 @@ function AddCost({ jobId }: { jobId: string }) {
                   labelInput.current.value = p;
                   labelInput.current.focus();
                 }
+                if (kindSelect.current) kindSelect.current.value = k;
               }}
             >
               {p}
@@ -223,6 +240,14 @@ function AddCost({ jobId }: { jobId: string }) {
           <label style={{ flex: "3 1 240px" }}>
             Agency cost
             <input ref={labelInput} name="label" required maxLength={200} placeholder="e.g. Agency producer travel to the shoot" defaultValue={v("label")} />
+          </label>
+          <label style={{ flex: "1 1 150px" }}>
+            Counts as
+            <select ref={kindSelect} name="kind" defaultValue={v("kind") || "fee"}>
+              {KINDS.map((k) => (
+                <option key={k} value={k}>{AGENCY_LINE_LABELS[k]}</option>
+              ))}
+            </select>
           </label>
           <label style={{ flex: "1 1 130px" }}>
             Amount, net
