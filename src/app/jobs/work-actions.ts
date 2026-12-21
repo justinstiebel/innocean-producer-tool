@@ -1,0 +1,223 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { parseAmount } from "@/lib/domain";
+import { BID_STATUSES, BRIEF_KINDS, COST_CATEGORIES } from "@/lib/costs";
+import { TOO_FAST, dbError, signedInWriter, typed, uuid, type FormState } from "@/lib/action-helpers";
+import type { BidStatus, BriefKind, CostCategory } from "@/lib/database.types";
+
+// Briefs, bids and agency costs. The database decides who may do what;
+// these actions check the shape of what was sent.
+
+const optional = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, `Keep it under ${max} characters.`)
+    .transform((s) => (s === "" ? null : s))
+    .nullable()
+    .optional();
+
+const optionalId = z
+  .string()
+  .optional()
+  .transform((s) => (s ? s : null))
+  .refine((s) => s === null || uuid.safeParse(s).success, "Unknown file.");
+
+function str(form: FormData, key: string): string | undefined {
+  const v = form.get(key);
+  return typeof v === "string" ? v : undefined;
+}
+
+function money(input: string | undefined, label: string): { value: number | null; error?: string } {
+  const n = parseAmount(input ?? "");
+  if (n == null) return { value: null };
+  if (Number.isNaN(n) || n < 0) return { value: null, error: `${label}: enter an amount like 12500 or 12.500,00.` };
+  if (n >= 1_000_000_000) return { value: null, error: `${label}: that amount is too large.` };
+  return { value: n };
+}
+
+// ---------------------------------------------------------------------------
+// Briefs
+// ---------------------------------------------------------------------------
+
+const briefSchema = z.object({
+  job_id: uuid,
+  kind: z.enum(BRIEF_KINDS as [BriefKind, ...BriefKind[]]),
+  body: z.string().trim().min(1, "Write the brief, or paste it in.").max(20000, "Keep the brief under 20,000 characters."),
+  change_note: optional(500),
+  file_id: optionalId,
+});
+
+export async function saveBrief(_prev: FormState, form: FormData): Promise<FormState> {
+  const { supabase, profile, limited } = await signedInWriter();
+  if (limited) return { error: TOO_FAST, values: typed(form) };
+  const parsed = briefSchema.safeParse({
+    job_id: str(form, "job_id"),
+    kind: str(form, "kind"),
+    body: str(form, "body"),
+    change_note: str(form, "change_note"),
+    file_id: str(form, "file_id"),
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form.", values: typed(form) };
+
+  const { data, error } = await supabase.from("briefs").insert(parsed.data).select("version").single();
+  if (error) return { error: dbError(error.message, { action: "saveBrief", user: profile.id }), values: typed(form) };
+
+  revalidatePath(`/jobs/${parsed.data.job_id}/briefs`);
+  revalidatePath(`/jobs/${parsed.data.job_id}`);
+  return { ok: `Saved as version ${data.version}.` };
+}
+
+// ---------------------------------------------------------------------------
+// Bids
+// ---------------------------------------------------------------------------
+
+const bidSchema = z.object({
+  vendor: z.string().trim().min(1, "Name the production company.").max(120, "Keep the company name under 120 characters."),
+  director: optional(120),
+  status: z.enum(BID_STATUSES as [BidStatus, ...BidStatus[]]).default("received"),
+  currency: z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, "Use a three-letter currency like EUR.").default("EUR"),
+  received_on: z
+    .string()
+    .optional()
+    .transform((s) => (s ? s : null))
+    .refine((s) => s === null || /^\d{4}-\d{2}-\d{2}$/.test(s), "Pick a date."),
+  notes: optional(4000),
+  file_id: optionalId,
+});
+
+function readBid(form: FormData) {
+  return bidSchema.safeParse({
+    vendor: str(form, "vendor"),
+    director: str(form, "director"),
+    status: str(form, "status") || undefined,
+    currency: str(form, "currency") || undefined,
+    received_on: str(form, "received_on"),
+    notes: str(form, "notes"),
+    file_id: str(form, "file_id"),
+  });
+}
+
+// One amount per cost category, as typed in the cost grid.
+function readLines(form: FormData): { lines: { category: CostCategory; amount_net: number; note: string | null }[]; error?: string } {
+  const lines: { category: CostCategory; amount_net: number; note: string | null }[] = [];
+  for (const category of COST_CATEGORIES) {
+    const { value, error } = money(str(form, `line_${category}`), category.replace(/_/g, " "));
+    if (error) return { lines: [], error };
+    const note = (str(form, `note_${category}`) ?? "").trim().slice(0, 300) || null;
+    if (value != null) lines.push({ category, amount_net: value, note });
+  }
+  return { lines };
+}
+
+export async function createBid(_prev: FormState, form: FormData): Promise<FormState> {
+  const { supabase, profile, limited } = await signedInWriter();
+  if (limited) return { error: TOO_FAST, values: typed(form) };
+  const jobId = uuid.safeParse(str(form, "job_id"));
+  if (!jobId.success) return { error: "Unknown job." };
+  const parsed = readBid(form);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form.", values: typed(form) };
+
+  const { data, error } = await supabase
+    .from("bids")
+    .insert({ ...parsed.data, job_id: jobId.data })
+    .select("id")
+    .single();
+  if (error) return { error: dbError(error.message, { action: "createBid", user: profile.id }), values: typed(form) };
+
+  revalidatePath(`/jobs/${jobId.data}/bids`);
+  redirect(`/jobs/${jobId.data}/bids/${data.id}`);
+}
+
+export async function updateBid(_prev: FormState, form: FormData): Promise<FormState> {
+  const { supabase, profile, limited } = await signedInWriter();
+  if (limited) return { error: TOO_FAST, values: typed(form) };
+  const jobId = uuid.safeParse(str(form, "job_id"));
+  const bidId = uuid.safeParse(str(form, "bid_id"));
+  if (!jobId.success || !bidId.success) return { error: "Unknown bid." };
+  const parsed = readBid(form);
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form.", values: typed(form) };
+  const { lines, error: lineError } = readLines(form);
+  if (lineError) return { error: lineError, values: typed(form) };
+
+  const ctx = { action: "updateBid", user: profile.id, bid: bidId.data };
+
+  // Awarding one bid takes the award away from any other.
+  if (parsed.data.status === "awarded") {
+    const { error } = await supabase
+      .from("bids")
+      .update({ status: "shortlisted" })
+      .eq("job_id", jobId.data)
+      .eq("status", "awarded")
+      .neq("id", bidId.data);
+    if (error) return { error: dbError(error.message, ctx), values: typed(form) };
+  }
+
+  const { data, error } = await supabase.from("bids").update(parsed.data).eq("id", bidId.data).select("id");
+  if (error) return { error: dbError(error.message, ctx), values: typed(form) };
+  if (!data?.length) return { error: "You don't have permission to change this bid." };
+
+  // Replace the cost lines with what's in the grid.
+  const del = await supabase.from("bid_lines").delete().eq("bid_id", bidId.data);
+  if (del.error) return { error: dbError(del.error.message, ctx), values: typed(form) };
+  if (lines.length) {
+    const ins = await supabase
+      .from("bid_lines")
+      .insert(lines.map((l) => ({ ...l, bid_id: bidId.data, job_id: jobId.data })));
+    if (ins.error) return { error: dbError(ins.error.message, ctx), values: typed(form) };
+  }
+
+  revalidatePath(`/jobs/${jobId.data}/bids`);
+  revalidatePath(`/jobs/${jobId.data}/bids/${bidId.data}`);
+  return { ok: "Bid saved." };
+}
+
+export async function deleteBid(form: FormData): Promise<void> {
+  const { supabase, profile, limited } = await signedInWriter();
+  const jobId = uuid.safeParse(str(form, "job_id"));
+  const bidId = uuid.safeParse(str(form, "bid_id"));
+  if (limited || !jobId.success || !bidId.success) redirect("/jobs");
+  const { error } = await supabase.from("bids").delete().eq("id", bidId.data);
+  if (error) {
+    dbError(error.message, { action: "deleteBid", user: profile.id });
+    redirect(`/jobs/${jobId.data}/bids/${bidId.data}?error=delete`);
+  }
+  revalidatePath(`/jobs/${jobId.data}/bids`);
+  redirect(`/jobs/${jobId.data}/bids`);
+}
+
+// ---------------------------------------------------------------------------
+// Agency own costs
+// ---------------------------------------------------------------------------
+
+export async function addAgencyCost(_prev: FormState, form: FormData): Promise<FormState> {
+  const { supabase, profile, limited } = await signedInWriter();
+  if (limited) return { error: TOO_FAST, values: typed(form) };
+  const jobId = uuid.safeParse(str(form, "job_id"));
+  if (!jobId.success) return { error: "Unknown job." };
+  const label = (str(form, "label") ?? "").trim();
+  if (!label) return { error: "Say what the cost is for.", values: typed(form) };
+  if (label.length > 200) return { error: "Keep the description under 200 characters.", values: typed(form) };
+  const { value, error: amountError } = money(str(form, "amount"), "Amount");
+  if (amountError || value == null) return { error: amountError ?? "Enter the amount.", values: typed(form) };
+
+  const { error } = await supabase.from("agency_costs").insert({ job_id: jobId.data, label, amount_net: value });
+  if (error) return { error: dbError(error.message, { action: "addAgencyCost", user: profile.id }), values: typed(form) };
+
+  revalidatePath(`/jobs/${jobId.data}/bids`);
+  return { ok: "Added." };
+}
+
+export async function deleteAgencyCost(form: FormData): Promise<void> {
+  const { supabase, profile, limited } = await signedInWriter();
+  const jobId = uuid.safeParse(str(form, "job_id"));
+  const id = uuid.safeParse(str(form, "id"));
+  if (limited || !jobId.success || !id.success) redirect("/jobs");
+  const { error } = await supabase.from("agency_costs").delete().eq("id", id.data);
+  if (error) dbError(error.message, { action: "deleteAgencyCost", user: profile.id });
+  revalidatePath(`/jobs/${jobId.data}/bids`);
+  redirect(`/jobs/${jobId.data}/bids#bottom-line`);
+}

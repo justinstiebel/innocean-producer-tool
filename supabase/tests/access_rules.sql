@@ -141,6 +141,57 @@ select pg_temp.refused($$insert into public.job_files (job_id, kind, name, stora
 select pg_temp.refused($$delete from public.job_files$$, 'creative cannot delete files');
 reset role;
 
+-- Phase 2: briefs, bids, agency costs -------------------------------------------
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000b1', false);
+set role authenticated;
+insert into public.briefs (job_id, kind, body) values ('11111111-1111-1111-1111-111111111111', 'production_brief', 'Two 30s films, shoot in March.');
+insert into public.briefs (job_id, kind, body, change_note) values ('11111111-1111-1111-1111-111111111111', 'production_brief', 'Two 30s films and one 15s cut-down.', 'Added cut-down');
+select pg_temp.check((select array_agg(version order by version) = '{1,2}' from public.briefs where kind = 'production_brief'), 'brief saves become numbered versions');
+select pg_temp.check((select created_by = auth.uid() from public.briefs where version = 2), 'brief author is the real person');
+select pg_temp.refused($$update public.briefs set body = 'rewritten'$$, 'old brief versions cannot be changed');
+select pg_temp.refused($$insert into public.briefs (job_id, kind, body, version) values ('11111111-1111-1111-1111-111111111111', 'client_brief', 'x', 9)$$, 'brief version cannot be set by hand');
+
+insert into public.bids (id, job_id, vendor, director) values
+  ('22222222-2222-2222-2222-222222222201', '11111111-1111-1111-1111-111111111111', 'North Films', 'A. Director'),
+  ('22222222-2222-2222-2222-222222222202', '11111111-1111-1111-1111-111111111111', 'South Pictures', null);
+insert into public.bid_lines (bid_id, job_id, category, amount_net) values
+  ('22222222-2222-2222-2222-222222222201', '11111111-1111-1111-1111-111111111111', 'crew', 50000),
+  ('22222222-2222-2222-2222-222222222202', '00000000-0000-0000-0000-000000000000', 'crew', 60000);
+select pg_temp.check((select bool_and(job_id = '11111111-1111-1111-1111-111111111111') from public.bid_lines), 'cost lines always carry their bid''s job');
+update public.bids set status = 'awarded' where id = '22222222-2222-2222-2222-222222222201';
+select pg_temp.refused($$update public.bids set status = 'awarded' where id = '22222222-2222-2222-2222-222222222202'$$, 'only one bid can be awarded');
+select pg_temp.refused($$update public.bids set job_id = gen_random_uuid()$$, 'a bid cannot move to another job');
+select pg_temp.refused($$insert into public.bid_lines (bid_id, job_id, category, amount_net) values ('22222222-2222-2222-2222-222222222201', '11111111-1111-1111-1111-111111111111', 'talent', -5)$$, 'negative costs are refused');
+insert into public.agency_costs (job_id, label, amount_net) values ('11111111-1111-1111-1111-111111111111', 'Agency producer travel', 1800);
+select pg_temp.check((select count(*) = 1 from public.agency_costs), 'producer adds agency costs');
+reset role;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false);
+set role authenticated;
+select pg_temp.check((select count(*) = 2 from public.bids), 'account sees the bids');
+select pg_temp.check((select count(*) = 1 from public.agency_costs), 'account sees agency costs');
+select pg_temp.refused($$update public.bids set vendor = 'x'$$, 'account cannot change bids');
+select pg_temp.refused($$insert into public.briefs (job_id, kind, body) values ('11111111-1111-1111-1111-111111111111', 'production_brief', 'x')$$, 'account cannot write the production brief');
+insert into public.briefs (job_id, kind, body) values ('11111111-1111-1111-1111-111111111111', 'client_brief', 'Client wants a family story.');
+select pg_temp.check(true, 'account adds the client brief');
+reset role;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000d1', false);
+set role authenticated;
+select pg_temp.check((select count(*) = 3 from public.briefs), 'creative reads the briefs');
+select pg_temp.check((select count(*) = 0 from public.bids), 'creative does not see bids');
+select pg_temp.check((select count(*) = 0 from public.bid_lines), 'creative does not see cost lines');
+select pg_temp.check((select count(*) = 0 from public.agency_costs), 'creative does not see agency costs');
+insert into public.briefs (job_id, kind, body) values ('11111111-1111-1111-1111-111111111111', 'creative_brief', 'Warm, real, no CGI.');
+select pg_temp.check(true, 'creative adds the creative brief');
+reset role;
+
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false);
+set role authenticated;
+select pg_temp.check((select count(*) = 0 from public.briefs) and (select count(*) = 0 from public.bids), 'outsider sees no briefs or bids');
+select pg_temp.refused($$insert into public.bids (job_id, vendor) values ('11111111-1111-1111-1111-111111111111', 'Sneaky')$$, 'outsider cannot add a bid');
+reset role;
+
 -- Outsider (allowed domain, not on the job) ------------------------------------
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000e1', false);
 set role authenticated;

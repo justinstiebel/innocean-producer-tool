@@ -17,50 +17,15 @@ import {
   storagePath,
 } from "@/lib/domain";
 import type { FileKind, JobRole } from "@/lib/database.types";
-import { LIMITS, hit } from "@/lib/rate-limit";
+import { LIMITS } from "@/lib/rate-limit";
 import { logSecurityEvent } from "@/lib/security-log";
 import { supabaseEnv } from "@/lib/env";
 
 // Every action checks the signed-in person again; the database rules
 // decide what they may change.
 
-export type FormState = { error?: string; ok?: string; values?: Record<string, string> };
-
-// What was typed, so a form that comes back with an error keeps it.
-function typed(form: FormData): Record<string, string> {
-  const out: Record<string, string> = {};
-  form.forEach((v, k) => {
-    if (typeof v === "string" && !k.startsWith("$")) out[k] = v;
-  });
-  return out;
-}
-
-const uuid = z.string().uuid();
-
-const TOO_FAST = "You're doing that too often. Wait a minute and try again.";
-
-// The signed-in person, with a per-person cap on how fast they can write.
-async function signedInWriter(limit: { limit: number; windowMs: number } = LIMITS.writesPerUser, bucket = "write") {
-  const session = await requireUser();
-  if (!hit(`${bucket}:${session.profile.id}`, limit.limit, limit.windowMs)) {
-    logSecurityEvent("request.rate_limited", { user: session.profile.id, bucket });
-    return { ...session, limited: true as const };
-  }
-  return { ...session, limited: false as const };
-}
-
-// Plain-language errors. Database details stay in the server log.
-function dbError(message: string, context: Record<string, unknown> = {}): string {
-  if (/row-level security|permission denied/i.test(message)) {
-    logSecurityEvent("access.denied", context);
-    return "You don't have permission to do that on this job.";
-  }
-  if (/duplicate key.*job_number/i.test(message)) return "There’s already a job with that number. Open it from the job list.";
-  if (/at least one producer/i.test(message)) return "A job needs at least one producer.";
-  if (/violates check constraint/i.test(message)) return "One of the fields is too long or not valid.";
-  console.error(JSON.stringify({ db_error: message, ...context }));
-  return "Something went wrong. Try again, and tell the team if it keeps happening.";
-}
+import { TOO_FAST, dbError, signedInWriter, typed, uuid, type FormState } from "@/lib/action-helpers";
+export type { FormState };
 
 export async function createJob(_prev: FormState, form: FormData): Promise<FormState> {
   const { supabase, profile, limited } = await signedInWriter();

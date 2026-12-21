@@ -26,7 +26,7 @@ import {
   personName,
   uploadableKinds,
 } from "@/lib/domain";
-import type { AuditRow, JobFileRow, JobMemberRow, JobRow, ProfileRow } from "@/lib/database.types";
+import type { AuditRow, BriefKind, JobFileRow, JobMemberRow, JobRow, ProfileRow } from "@/lib/database.types";
 import { changeMemberRole, deleteFile, deleteJob, removeMember, updateJob } from "../actions";
 
 // Signed-in, per-person page: allowed to wait for data before showing.
@@ -55,10 +55,12 @@ export default async function JobPage({
   if (!jobData) notFound();
   const job = jobData as JobRow;
 
-  const [{ data: membersData }, { data: filesData }, { data: auditData }] = await Promise.all([
+  const [{ data: membersData }, { data: filesData }, { data: auditData }, { data: briefData }, { count: bidCount }] = await Promise.all([
     supabase.from("job_members").select("*").eq("job_id", id).order("created_at"),
     supabase.from("job_files").select("*").eq("job_id", id).order("created_at", { ascending: false }),
     supabase.from("audit_log").select("*").eq("job_id", id).order("created_at", { ascending: false }).limit(30),
+    supabase.from("briefs").select("kind").eq("job_id", id),
+    supabase.from("bids").select("id", { count: "exact", head: true }).eq("job_id", id),
   ]);
   const members = (membersData ?? []) as JobMemberRow[];
   const files = (filesData ?? []) as JobFileRow[];
@@ -83,7 +85,10 @@ export default async function JobPage({
   const viewer = { role: myRole, isAdmin: profile.is_admin };
   const editable = canEditJob(viewer);
   const kinds = uploadableKinds(viewer);
-  const step = nextStep({ jobId: job.id, canEdit: editable, teamSize: members.length, kinds: files.map((f) => f.kind) });
+  const step = nextStep({ jobId: job.id, canEdit: editable, teamSize: members.length, kinds: files.map((f) => f.kind),
+    briefs: ((briefData ?? []) as { kind: BriefKind }[]).map((b) => b.kind),
+    bids: bidCount ?? 0,
+  });
   const meta = [job.job_number, job.client, job.campaign].filter(Boolean) as string[];
 
   return (

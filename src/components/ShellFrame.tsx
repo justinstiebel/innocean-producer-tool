@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
   Briefcase,
+  ClipboardList,
+  ReceiptText,
   FileText,
   History,
   LayoutDashboard,
@@ -50,6 +52,8 @@ export function ShellFrame({
     ? [
         { href: `/jobs/${jobId}#overview`, label: "Overview", icon: LayoutDashboard },
         { href: `/jobs/${jobId}#team`, label: "Team", icon: Users },
+        { href: `/jobs/${jobId}/briefs`, label: "Briefs", icon: ClipboardList, exact: true },
+        { href: `/jobs/${jobId}/bids`, label: "Bids", icon: ReceiptText, exact: true },
         { href: `/jobs/${jobId}#files`, label: "Files", icon: FileText },
         { href: `/jobs/${jobId}#details`, label: "Job details", icon: SlidersHorizontal },
         { href: `/jobs/${jobId}#activity`, label: "Activity", icon: History },
