@@ -496,7 +496,7 @@ export type Database = {
       can_read_job: { Args: { p_job_id: string }; Returns: boolean };
       can_manage_people: { Args: Record<string, never>; Returns: boolean };
       admin_set_admin: { Args: { p_user: string; p_admin: boolean }; Returns: undefined };
-      admin_set_access: { Args: { p_user: string; p_access: "regular" | "head" | "admin" }; Returns: undefined };
+      admin_set_access: { Args: { p_user: string; p_access: "regular" | "head" | "admin" | "head_admin" }; Returns: undefined };
       sees_all_jobs: { Args: Record<string, never>; Returns: boolean };
       admin_sign_in_list: { Args: Record<string, never>; Returns: { kind: "domain" | "email"; value: string; note: string | null }[] };
       admin_allow: { Args: { p_value: string; p_note?: string | null }; Returns: undefined };
