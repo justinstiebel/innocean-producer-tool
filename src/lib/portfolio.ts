@@ -1,5 +1,6 @@
 import type { CheckItem, Severity } from "@/lib/job-checks";
 import type { JobStatus, TimingKind } from "@/lib/database.types";
+import { daysCovered, localDay } from "@/lib/timings";
 
 // The Head of Production's portfolio, as plain data. Health and what is
 // urgent come from fixed rules; the assistant only adds the sentence.
@@ -21,7 +22,7 @@ export type PortfolioJob = {
 };
 
 const DAY = 86_400_000;
-const dayOf = (iso: string) => iso.slice(0, 10);
+const dayOf = (iso: string) => (iso.length > 10 ? localDay(iso) : iso);
 const daysFrom = (today: string, iso: string) => Math.round((Date.parse(dayOf(iso)) - Date.parse(today)) / DAY);
 const rank: Record<Severity, number> = { now: 0, soon: 1, later: 2 };
 
@@ -71,13 +72,7 @@ export type Load = {
   verdict: string;
 };
 
-function shootDays(d: PortfolioDate): string[] {
-  const start = Date.parse(dayOf(d.starts_at));
-  const end = Date.parse(dayOf(d.ends_at ?? d.starts_at));
-  const out: string[] = [];
-  for (let t = start; t <= end && out.length < 60; t += DAY) out.push(new Date(t).toISOString().slice(0, 10));
-  return out;
-}
+const shootDays = (d: PortfolioDate) => daysCovered(d.starts_at, d.ends_at, d.all_day);
 
 // Per producer: how many active jobs, shoot days coming, and shoots on two
 // jobs on the same day. Every number comes with what it means.
@@ -165,7 +160,7 @@ export function portfolioDossier(jobs: PortfolioJob[], loads: Load[], today: str
     if (j.summary) out.push(`Last read: ${j.summary}`);
     for (const i of j.items.slice(0, 8)) out.push(`- [${SEV_TEXT[i.severity]}] ${i.title}: ${i.detail} Next step: ${i.action}`);
     const dates = j.dates.filter((d) => d.kind !== "other").slice(0, 6);
-    if (dates.length) out.push(`Coming dates: ${dates.map((d) => `${d.title} (${d.kind}) ${d.starts_at.slice(0, 10)}${d.ends_at ? ` to ${d.ends_at.slice(0, 10)}` : ""}`).join("; ")}`);
+    if (dates.length) out.push(`Coming dates: ${dates.map((d) => `${d.title} (${d.kind}) ${localDay(d.starts_at)}${d.ends_at ? ` to ${localDay(d.ends_at)}` : ""}`).join("; ")}`);
     out.push("");
   }
   out.push("# Producers");

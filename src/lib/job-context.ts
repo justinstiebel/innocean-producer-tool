@@ -4,7 +4,7 @@ import type { createClient } from "@/lib/supabase/server";
 import { BRIEF_KIND_LABELS, COST_CATEGORY_LABELS } from "@/lib/costs";
 import { STATUS_LABELS, ROLE_LABELS, formatMoney, personName } from "@/lib/domain";
 import { BUYOUT_KIND_LABELS, mediaText, todayIso } from "@/lib/buyouts";
-import { formatWhen } from "@/lib/timings";
+import { formatWhen, localDay } from "@/lib/timings";
 import { readSummary } from "@/lib/treatments";
 import { ruleChecks, type RuleInput } from "@/lib/job-checks";
 import { costsOf, rulesFor, type JobRows } from "@/lib/job-rules";
@@ -197,7 +197,7 @@ ${text.join("\n")}`,
   out.push(
     `## Timings (Berlin time)\n${
       timingRows
-        .map((t) => `- ${t.starts_at.slice(0, 10)} ${formatWhen(t.starts_at, t.ends_at, t.all_day)}: [${t.kind}] ${t.title}${t.location ? ` @ ${t.location}` : ""}${t.source ? ` (from ${t.source})` : ""}${t.notes ? ` – ${cut(t.notes, 200)}` : ""}`)
+        .map((t) => `- ${localDay(t.starts_at)} ${formatWhen(t.starts_at, t.ends_at, t.all_day)}: [${t.kind}] ${t.title}${t.location ? ` @ ${t.location}` : ""}${t.source ? ` (from ${t.source})` : ""}${t.notes ? ` – ${cut(t.notes, 200)}` : ""}`)
         .join("\n") || "Nothing planned yet."
     }${timingRows.length ? `\nFor "what if this date slips" questions, link to ${whatIfHref(jobId, "timing")}: it moves the later dates and shows what no longer fits, without changing the plan.` : ""}`,
   );

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { JobStatus, TimingKind } from "@/lib/database.types";
+import { localDay } from "@/lib/timings";
 
 // The producer's read of a job: a short list of things that need a decision,
 // each from one of three angles (producer, cost controller, production
@@ -69,7 +70,8 @@ export type RuleInput = {
   formatMoney: (n: number) => string;
 };
 
-const days = (fromIso: string, toIso: string) => Math.round((Date.parse(toIso.slice(0, 10)) - Date.parse(fromIso.slice(0, 10))) / DAY);
+const dayOf = (iso: string) => (iso.length > 10 ? localDay(iso) : iso);
+const days = (fromIso: string, toIso: string) => Math.round((Date.parse(dayOf(toIso)) - Date.parse(dayOf(fromIso))) / DAY);
 const WEATHER = /weather|wetter|standby|stand-by|backup|back-up|ausweich|reserve|rain ?day|cover set/i;
 const EXTERIOR = /\b(ext|exterior|outdoor|outside|road|beach|coast|street|mountain|forest|field|aussen|außen|draußen|location)\b/i;
 
@@ -128,7 +130,7 @@ export function ruleChecks(j: RuleInput): CheckItem[] {
   }
 
   // Timings: shoot days, weather cover, delivery.
-  const upcoming = j.timings.filter((t) => t.starts_at.slice(0, 10) >= j.today).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
+  const upcoming = j.timings.filter((t) => dayOf(t.starts_at) >= j.today).sort((a, b) => a.starts_at.localeCompare(b.starts_at));
   const shoots = upcoming.filter((t) => t.kind === "shoot");
   const covers = j.timings.filter((t) => WEATHER.test(`${t.title} ${t.notes ?? ""}`));
   for (const s of shoots) {
@@ -137,7 +139,7 @@ export function ruleChecks(j: RuleInput): CheckItem[] {
     const covered = covers.some((c) => Math.abs(days(s.starts_at, c.starts_at)) <= 7);
     if (!covered) {
       const away = days(j.today, s.starts_at);
-      add({ key: `weather-${s.starts_at.slice(0, 10)}`, role: "architect", severity: away <= 21 ? "now" : "soon", area: "timings", title: `Exterior shoot ${s.starts_at.slice(0, 10)} has no weather day`, detail: `"${s.title}" looks like an exterior day and nothing in the timing covers bad weather.`, action: "Add a weather day, and check the bid prices one (or a cover set)." });
+      add({ key: `weather-${dayOf(s.starts_at)}`, role: "architect", severity: away <= 21 ? "now" : "soon", area: "timings", title: `Exterior shoot ${dayOf(s.starts_at)} has no weather day`, detail: `"${s.title}" looks like an exterior day and nothing in the timing covers bad weather.`, action: "Add a weather day, and check the bid prices one (or a cover set)." });
     }
   }
   const delivery = upcoming.find((t) => t.kind === "delivery");

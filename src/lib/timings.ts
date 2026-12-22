@@ -197,6 +197,10 @@ const addDays = (day: string, n: number) => {
   return d.toISOString().slice(0, 10);
 };
 
+// The day a moment falls on here. An all-day date starts at local midnight,
+// which is still the day before in UTC, so never cut the day off the ISO string.
+export const localDay = (iso: string, tz = TIMEZONE) => utcToZoned(iso, tz).slice(0, 10);
+
 // The local days a date covers, first to last (capped at 62).
 export function daysCovered(startIso: string, endIso: string | null, allDay = false, tz = TIMEZONE): string[] {
   const first = utcToZoned(startIso, tz).slice(0, 10);
