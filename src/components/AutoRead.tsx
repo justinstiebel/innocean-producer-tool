@@ -1,23 +1,25 @@
 "use client";
 
-import { useEffect, useRef, useTransition } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { refreshJobCheck } from "@/app/jobs/assistant-actions";
 
-// Reads the job in the background when the last read is old, once per visit.
+// One read per job at a time in this tab, however often the page is opened.
+const reading = new Set<string>();
+
+// Reads the job in the background when the last read is old. A plain request:
+// clicks never wait for it, and it carries on when the person moves on.
 export function AutoRead({ jobId }: { jobId: string }) {
-  const started = useRef(false);
   const router = useRouter();
-  const [, start] = useTransition();
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    const fd = new FormData();
-    fd.set("job_id", jobId);
-    start(async () => {
-      const result = await refreshJobCheck({}, fd);
-      if (result.ok) router.refresh();
-    });
+    if (reading.has(jobId)) return;
+    reading.add(jobId);
+    fetch(`/jobs/${jobId}/check`, { method: "POST" })
+      .then((res) => {
+        // Show the new read only if the person is still on this page.
+        if (res.ok && window.location.pathname === `/jobs/${jobId}`) router.refresh();
+      })
+      .catch(() => {})
+      .finally(() => reading.delete(jobId));
   }, [jobId, router]);
   return null;
 }
