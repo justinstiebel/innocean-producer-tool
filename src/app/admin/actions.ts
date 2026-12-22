@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { TOO_FAST, dbError, signedInWriter, typed, uuid, type FormState } from "@/lib/action-helpers";
-import { STATUSES, emailSchema } from "@/lib/domain";
+import { ACCESS_LEVELS, STATUSES, emailSchema } from "@/lib/domain";
 import { logSecurityEvent } from "@/lib/security-log";
 import type { JobStatus } from "@/lib/database.types";
 
@@ -90,8 +90,9 @@ export async function setAdmin(form: FormData): Promise<void> {
   const user = uuid.safeParse(str(form, "user_id"));
   if (limited || !user.success) return;
   const level = str(form, "access");
-  if (level !== "regular" && level !== "head" && level !== "admin") return;
-  const { error } = await supabase.rpc("admin_set_access", { p_user: user.data, p_access: level });
+  const known = ACCESS_LEVELS.find((a) => a === level);
+  if (!known) return;
+  const { error } = await supabase.rpc("admin_set_access", { p_user: user.data, p_access: known });
   if (error) dbError(error.message, { action: "setAdmin", user: profile.id });
   revalidatePath("/admin");
 }

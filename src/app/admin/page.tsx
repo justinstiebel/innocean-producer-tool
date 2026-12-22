@@ -5,7 +5,7 @@ import { Accordion, Section } from "@/components/Section";
 import { AllowForm, PersonForm } from "@/components/AdminForms";
 import { AutoSelect } from "@/components/AutoSelect";
 import { requireUser } from "@/lib/session";
-import { ACCESS_LABELS, STATUSES, STATUS_LABELS, accessOf, formatDateTime } from "@/lib/domain";
+import { ACCESS_LABELS, ACCESS_LEVELS, STATUSES, STATUS_LABELS, accessOf, formatDateTime } from "@/lib/domain";
 import type { JobRow, PersonRow, ProfileRow } from "@/lib/database.types";
 import { deletePerson, disallowSignIn, setAdmin, setJobStatus } from "./actions";
 
@@ -65,7 +65,7 @@ export default async function AdminPage() {
                         name="access"
                         value={accessOf(account)}
                         label={`Access for ${label}`}
-                        options={(["regular", "head", "admin"] as const).map((a) => ({ value: a, label: ACCESS_LABELS[a] }))}
+                        options={ACCESS_LEVELS.map((a) => ({ value: a, label: ACCESS_LABELS[a] }))}
                       />
                     </form>
                   ) : <span />}

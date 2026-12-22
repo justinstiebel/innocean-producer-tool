@@ -429,6 +429,8 @@ reset role;
 
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000a1', false);
 set role authenticated;
+select public.admin_set_access('00000000-0000-0000-0000-0000000000e1', 'head_admin');
+select pg_temp.check((select is_head and is_admin from public.profiles where id = '00000000-0000-0000-0000-0000000000e1'), 'admin makes someone Head of Production and admin at once');
 select public.admin_set_access('00000000-0000-0000-0000-0000000000e1', 'regular');
 reset role;
 

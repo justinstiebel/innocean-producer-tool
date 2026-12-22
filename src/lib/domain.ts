@@ -83,11 +83,12 @@ export const FILE_KINDS = Object.keys(FILE_KIND_LABELS) as FileKind[];
 // isAdmin here means "sees every job": an admin or the Head of Production.
 export type Viewer = { role: JobRole | null; isAdmin: boolean };
 
-export type AccessLevel = "regular" | "head" | "admin";
-export const ACCESS_LABELS: Record<AccessLevel, string> = { regular: "Regular", head: "Head of Production", admin: "Admin" };
+export type AccessLevel = "regular" | "head" | "admin" | "head_admin";
+export const ACCESS_LEVELS: AccessLevel[] = ["regular", "head", "admin", "head_admin"];
+export const ACCESS_LABELS: Record<AccessLevel, string> = { regular: "Regular", head: "Head of Production", admin: "Admin", head_admin: "Head of Production + Admin" };
 
 export function accessOf(p: { is_admin: boolean; is_head?: boolean | null }): AccessLevel {
-  return p.is_admin ? "admin" : p.is_head ? "head" : "regular";
+  return p.is_admin ? (p.is_head ? "head_admin" : "admin") : p.is_head ? "head" : "regular";
 }
 
 export function seesAllJobs(p: { is_admin: boolean; is_head?: boolean | null }): boolean {
