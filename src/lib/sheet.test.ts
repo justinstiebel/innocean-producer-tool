@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COST_CATEGORIES, bidLinesOf, compareBids, foldFollowUps } from "./costs";
-import { SHEET_SECTIONS, additionalCosts, sheetColumn, sheetOrder, splitSections, subOf, type SheetRow } from "./sheet";
+import { SHEET_SECTIONS, additionalCosts, agencyFor, sheetColumn, sheetOrder, splitSections, subOf, type SheetRow } from "./sheet";
 
 const row = (category: SheetRow["category"], amount_net: number, detail: SheetRow["detail"] = null, line_status: SheetRow["line_status"] = "quoted"): SheetRow => ({ category, amount_net, detail, line_status, note: null });
 const d = (label: string, rate: number, extra: object = {}) => ({ label, qty: 1, rate, ...extra });
@@ -53,6 +53,24 @@ describe("the triple bid sheet", () => {
       { label: "Car transport", amounts: { a: 10, b: 10 } },
       { label: "Agency fee and markup", amounts: { a: 8, b: 8 } },
     ]);
+  });
+
+  it("adds a vendor's own lines to that vendor only, same names on one row", () => {
+    const costs = [
+      { label: "Car transport", amount_net: 10, kind: "cost" as const, bid_id: null },
+      { label: "Buyout principals", amount_net: 7, kind: "cost" as const, bid_id: "a" },
+      { label: "Buyout principals", amount_net: 9, kind: "cost" as const, bid_id: "b" },
+      { label: "Music usage", amount_net: 4, kind: "cost" as const, bid_id: "b" },
+      { label: "Other job's bid", amount_net: 99, kind: "cost" as const, bid_id: "zz" },
+    ];
+    expect(additionalCosts(costs, ["a", "b"])).toEqual([
+      { label: "Car transport", amounts: { a: 10, b: 10 } },
+      { label: "Buyout principals", amounts: { a: 7, b: 9 } },
+      { label: "Music usage", amounts: { a: 0, b: 4 } },
+    ]);
+    expect(agencyFor(costs, "b")).toBe(23);
+    expect(agencyFor(costs, "a")).toBe(17);
+    expect(agencyFor(costs, null)).toBe(10);
   });
 
   it("shows a vendor's second city after all main bids", () => {

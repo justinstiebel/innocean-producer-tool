@@ -476,7 +476,10 @@ export async function saveAgencyLine(form: FormData): Promise<{ ok?: true; id?: 
   const total = unit === "percent" || rate.value == null ? amount.value : Math.round((qty.value ?? 1) * rate.value * 100) / 100;
   if (total == null) return { error: "Enter a rate or an amount." };
   const position = Math.max(0, Math.min(9999, Number(str(form, "position")) || 0));
-  const row = { label, kind: agencyKind(str(form, "kind")), unit, quantity: qty.value ?? 1, rate: unit === "percent" ? null : rate.value, amount_net: total, position };
+  const rawBid = str(form, "bid_id");
+  const bid = rawBid ? uuid.safeParse(rawBid) : null;
+  if (bid && !bid.success) return { error: "Unknown bid." };
+  const row = { label, kind: agencyKind(str(form, "kind")), unit, quantity: qty.value ?? 1, rate: unit === "percent" ? null : rate.value, amount_net: total, position, bid_id: bid?.success ? bid.data : null };
 
   if (id?.success) {
     const { data, error } = await supabase.from("agency_costs").update(row).eq("id", id.data).select("id");

@@ -41,8 +41,9 @@ export function costsOf(r: JobRows) {
     discount: b.discount_net == null ? null : Number(b.discount_net),
   }));
   const cmp = compareBids(inputs, { budgetTarget: r.job.budget_target_net });
-  const agency = r.costs.reduce((a, c) => a + Number(c.amount_net), 0);
   const basis = cmp.bids.find((s) => s.status === "awarded") ?? null;
+  // A vendor's own lines (their buyouts) count once that vendor is awarded.
+  const agency = r.costs.filter((c) => !c.bid_id || c.bid_id === basis?.id).reduce((a, c) => a + Number(c.amount_net), 0);
   const currentCost = basis ? Math.round((basis.total + agency) * 100) / 100 : null;
   return { folded, cmp, agency, basis, currentCost };
 }

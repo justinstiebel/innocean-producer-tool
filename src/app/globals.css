@@ -963,6 +963,8 @@ details.inset[open] > summary { margin-bottom: 12px; }
 .sheet td { padding: 3px 4px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .sheet .col-item { width: 30%; }
 .sheet .col-kind { width: 19%; }
+.sheet .col-for { width: 18%; }
+.sheet tr.not-counted td, .sheet tr.faint td { opacity: 0.55; }
 .sheet .col-qty { width: 9%; }
 .sheet .col-unit { width: 14%; }
 .sheet .col-rate { width: 12%; }

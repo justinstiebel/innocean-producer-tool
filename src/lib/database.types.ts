@@ -343,6 +343,8 @@ export type AgencyCostRow = {
   unit: "flat" | "day" | "hour" | "item" | "percent";
   rate: number | null;
   position: number;
+  // Set when the line belongs to one vendor's bid (their buyouts, music usage); empty = every bid.
+  bid_id: string | null;
   created_by: string | null;
   created_at: string;
 };
@@ -406,8 +408,8 @@ export type Database = {
       >;
       agency_costs: Table<
         AgencyCostRow,
-        { job_id: string; label: string; amount_net: number } & Partial<Pick<AgencyCostRow, "kind" | "quantity" | "unit" | "rate" | "position">>,
-        Partial<Pick<AgencyCostRow, "label" | "amount_net" | "kind" | "quantity" | "unit" | "rate" | "position">>
+        { job_id: string; label: string; amount_net: number } & Partial<Pick<AgencyCostRow, "kind" | "quantity" | "unit" | "rate" | "position" | "bid_id">>,
+        Partial<Pick<AgencyCostRow, "label" | "amount_net" | "kind" | "quantity" | "unit" | "rate" | "position" | "bid_id">>
       >;
       freelancers: Table<
         FreelancerRow,

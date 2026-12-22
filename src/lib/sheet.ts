@@ -226,11 +226,32 @@ export function sheetColumn(
 
 // The agency's own costs as the sheet's "Additional costs". They are the same
 // for every vendor. Fee and markup show as one row where the client looks on.
-export function additionalCosts(costs: Pick<AgencyCostRow, "label" | "amount_net" | "kind">[], ids: string[], opts: { foldFee?: boolean } = {}): { label: string; amounts: Record<string, number> }[] {
-  const row = (label: string, amount: number) => ({ label, amounts: Object.fromEntries(ids.map((id) => [id, amount])) });
-  if (!opts.foldFee) return costs.map((c) => row(c.label, Number(c.amount_net)));
-  const fee = sum(costs.filter((c) => c.kind !== "cost").map((c) => Number(c.amount_net)));
-  return [...costs.filter((c) => c.kind === "cost").map((c) => row(c.label, Number(c.amount_net))), ...(fee ? [row("Agency fee and markup", fee)] : [])];
+export function additionalCosts(costs: (Pick<AgencyCostRow, "label" | "amount_net" | "kind"> & { bid_id?: string | null })[], ids: string[], opts: { foldFee?: boolean } = {}): { label: string; amounts: Record<string, number> }[] {
+  // A line counts for every bid unless it belongs to one vendor. Lines of the
+  // same name for different vendors (each one's buyouts) share one row.
+  const rows: { label: string; amounts: Record<string, number>; vendor: boolean }[] = [];
+  const add = (label: string, amount: number, bidId: string | null | undefined) => {
+    let row = bidId ? rows.find((r) => r.vendor && r.label === label && r.amounts[bidId] === 0) : undefined;
+    if (!row) {
+      row = { label, amounts: Object.fromEntries(ids.map((id) => [id, 0])), vendor: !!bidId };
+      rows.push(row);
+    }
+    for (const id of ids) if (!bidId || id === bidId) row.amounts[id] += amount;
+  };
+  const shown = costs.filter((c) => !c.bid_id || ids.includes(c.bid_id));
+  for (const c of shown) if (!opts.foldFee || c.kind === "cost") add(c.label, Number(c.amount_net), c.bid_id);
+  if (opts.foldFee) {
+    const fee: Record<string, number> = Object.fromEntries(ids.map((id) => [id, 0]));
+    for (const c of shown) if (c.kind !== "cost") for (const id of ids) if (!c.bid_id || id === c.bid_id) fee[id] += Number(c.amount_net);
+    if (ids.some((id) => fee[id])) rows.push({ label: "Agency fee and markup", amounts: fee, vendor: false });
+  }
+  return rows.map(({ label, amounts }) => ({ label, amounts }));
+}
+
+// What the agency's own lines add to one bid: the lines for every bid plus
+// that vendor's own.
+export function agencyFor<C extends Pick<AgencyCostRow, "amount_net"> & { bid_id?: string | null }>(costs: C[], bidId: string | null | undefined): number {
+  return Math.round(costs.filter((c) => !c.bid_id || c.bid_id === bidId).reduce((a, c) => a + Number(c.amount_net), 0) * 100) / 100;
 }
 
 // The vendors in the order they came in, each one's second-city options after

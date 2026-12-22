@@ -89,7 +89,8 @@ export async function loadRevenue(supabase: Client): Promise<RevenueData> {
       producers: memberOf(job.id).map((m) => people.get(m.user_id) ?? "Someone"),
       clientPrice: job.client_price_net == null ? null : Number(job.client_price_net),
       vendorCost,
-      lines: costOf(job.id).map((c) => ({ kind: c.kind, amount: Number(c.amount_net) })),
+      // A vendor's own lines count only for the vendor the cost is based on.
+      lines: costOf(job.id).filter((c) => !c.bid_id || c.bid_id === (basis ?? cheapest)?.id).map((c) => ({ kind: c.kind, amount: Number(c.amount_net) })),
       bookings: allBookings.filter((b) => b.jobId === job.id),
       month: monthOf(delivery.get(job.id) ?? job.created_at),
     };

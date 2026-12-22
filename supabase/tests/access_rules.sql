@@ -164,6 +164,10 @@ select pg_temp.refused($$update public.bids set job_id = gen_random_uuid()$$, 'a
 select pg_temp.refused($$insert into public.bid_lines (bid_id, job_id, category, amount_net) values ('22222222-2222-2222-2222-222222222201', '11111111-1111-1111-1111-111111111111', 'talent', -5)$$, 'negative costs are refused');
 insert into public.agency_costs (job_id, label, amount_net) values ('11111111-1111-1111-1111-111111111111', 'Agency producer travel', 1800);
 select pg_temp.check((select count(*) = 1 from public.agency_costs), 'producer adds agency costs');
+insert into public.agency_costs (job_id, bid_id, label, amount_net) values ('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222202', 'Buyout principals', 9800);
+select pg_temp.check((select count(*) = 1 from public.agency_costs where bid_id is not null), 'producer adds a line for one vendor');
+delete from public.agency_costs where bid_id is not null;
+select pg_temp.refused($$insert into public.agency_costs (job_id, bid_id, label, amount_net) values ('11111111-1111-1111-1111-111111111111', gen_random_uuid(), 'Stray', 1)$$, 'a vendor line needs a bid of the same job');
 reset role;
 
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000c1', false);

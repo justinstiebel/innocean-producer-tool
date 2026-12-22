@@ -130,7 +130,7 @@ export async function loadJobContext(supabase: Client, jobId: string, canSeeCost
     const b = latestBrief(kind);
     out.push(
       b
-        ? `## ${BRIEF_KIND_LABELS[kind]} (version ${b.version}, ${b.created_at.slice(0, 10)}${b.change_note ? `, change: ${b.change_note}` : ""})\n${cut(b.body, 8000) || "(uploaded file, no readable text yet)"}`
+        ? `## ${BRIEF_KIND_LABELS[kind]} (version ${b.version}, ${b.created_at.slice(0, 10)}${b.change_note ? `, change: ${b.change_note}` : ""})\n${cut(b.body, 32000) || "(uploaded file, no readable text yet)"}`
         : `## ${BRIEF_KIND_LABELS[kind]}\nNot in yet.`,
     );
   }
@@ -184,7 +184,7 @@ ${text.join("\n")}`,
     const played = whatIfText(comparable, (n) => money(Math.round(n)), whatIfHref(jobId, "bids"));
     if (played) out.push(played);
     out.push(
-      `## Bottom line\nAgency own costs: ${money(agency)} (${costRows.map((c) => `${c.label} ${money(Number(c.amount_net))}`).join(", ") || "none"})\n` +
+      `## Bottom line\nAgency own costs counted now: ${money(agency)} (${costRows.map((c) => `${c.label} ${money(Number(c.amount_net))}${c.bid_id ? ` for ${allBids.find((b) => b.id === c.bid_id)?.vendor ?? "one bid"} only` : ""}`).join(", ") || "none"}). Lines marked "for … only" are that vendor's own additional costs (buyouts, music usage): add them to that vendor's total when comparing.\n` +
         (currentCost != null ? `Approved bid + follow-ups + agency costs: ${money(currentCost)}` : "No bid approved yet."),
     );
   }
