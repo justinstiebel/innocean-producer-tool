@@ -8,7 +8,7 @@ import { formatMoney, parseAmount } from "@/lib/domain";
 
 type Option = { id: string; vendor: string; total: number; followUps?: number; awarded: boolean; lowest: boolean };
 type Unit = "flat" | "day" | "hour" | "item" | "percent";
-type Cost = { id: string; label: string; amount: number; kind: AgencyLineKind; quantity: number; unit: Unit; rate: number | null };
+type Cost = { id: string; label: string; amount: number; kind: AgencyLineKind; quantity: number; unit: Unit; rate: number | null; bidId?: string | null };
 
 const UNIT_LABELS: Record<Unit, string> = { flat: "Flat", day: "Days", hour: "Hours", item: "Items", percent: "% of production" };
 const UNITS = Object.keys(UNIT_LABELS) as Unit[];
@@ -40,6 +40,7 @@ type Row = {
   quantity: string;
   rate: string;
   amount: string; // for flat lines without a rate (older lines)
+  bidId: string; // "" = counts for every bid; else one vendor's own line (their buyouts)
   state: "saved" | "dirty" | "saving" | "error";
   error?: string;
 };
@@ -53,6 +54,7 @@ const rowFrom = (c: Cost): Row => ({
   quantity: String(c.quantity),
   rate: c.rate == null ? "" : String(c.rate),
   amount: String(c.amount),
+  bidId: c.bidId ?? "",
   state: "saved",
 });
 
@@ -88,7 +90,8 @@ export function BottomLine({
   const money = (n: number | null) => formatMoney(n, currency);
 
   const production = basis?.total ?? 0;
-  const agency = round2(rows.reduce((a, r) => a + lineTotal(r, production), 0));
+  const counts = (r: Row) => !r.bidId || r.bidId === basis?.id;
+  const agency = round2(rows.filter(counts).reduce((a, r) => a + lineTotal(r, production), 0));
   const total = round2(production + agency);
   const difference = budget != null ? round2(budget - total) : null;
   const scale = Math.max(total, budget ?? 0) || 1;
@@ -141,7 +144,7 @@ export function BottomLine({
         <p className="muted">Shows up once there is a bid with costs or an agency cost.</p>
       )}
 
-      <CostSheet jobId={jobId} rows={rows} setRows={setRows} production={production} money={money} editable={editable} />
+      <CostSheet jobId={jobId} rows={rows} setRows={setRows} production={production} money={money} editable={editable} options={options} counts={counts} basisName={basis?.vendor} />
     </div>
   );
 }
@@ -153,6 +156,9 @@ function CostSheet({
   production,
   money,
   editable,
+  options,
+  counts,
+  basisName,
 }: {
   jobId: string;
   rows: Row[];
@@ -160,7 +166,12 @@ function CostSheet({
   production: number;
   money: (n: number | null) => string;
   editable: boolean;
+  options: Option[];
+  counts: (r: Row) => boolean;
+  basisName?: string;
 }) {
+  const vendorName = (id: string) => (id ? options.find((o) => o.id === id)?.vendor ?? "Another bid" : "Every bid");
+  const perVendor = rows.some((r) => r.bidId);
   const latest = useRef(rows);
   useEffect(() => {
     latest.current = rows;
@@ -188,6 +199,7 @@ function CostSheet({
     fd.set("rate", r.unit === "percent" ? "" : r.rate);
     fd.set("amount", String(lineTotal(r, production)));
     fd.set("position", String(latest.current.findIndex((x) => x.key === key)));
+    fd.set("bid_id", r.bidId);
     const res = await saveAgencyLine(fd);
     const now = latest.current.find((x) => x.key === key);
     if (res.error) patch(key, { state: "error", error: res.error });
@@ -214,7 +226,7 @@ function CostSheet({
     focusNew.current = key;
     setRows((rs) => [
       ...rs,
-      { key, label: p?.label ?? "", kind: p?.kind ?? "fee", unit: p?.unit ?? "flat", quantity: p?.quantity ?? "1", rate: "", amount: "", state: "dirty" },
+      { key, label: p?.label ?? "", kind: p?.kind ?? "fee", unit: p?.unit ?? "flat", quantity: p?.quantity ?? "1", rate: "", amount: "", bidId: "", state: "dirty" },
     ]);
   };
 
@@ -227,8 +239,10 @@ function CostSheet({
     target?.focus();
   });
 
-  const byKind = (k: AgencyLineKind) => round2(rows.filter((r) => r.kind === k).reduce((a, r) => a + lineTotal(r, production), 0));
-  const total = round2(rows.reduce((a, r) => a + lineTotal(r, production), 0));
+  const byKind = (k: AgencyLineKind) => round2(rows.filter((r) => r.kind === k && counts(r)).reduce((a, r) => a + lineTotal(r, production), 0));
+  const total = round2(rows.filter(counts).reduce((a, r) => a + lineTotal(r, production), 0));
+  const forCol = options.length > 1 || perVendor;
+  const cols = 6 + (forCol ? 1 : 0) + (editable ? 1 : 0);
 
   return (
     <div className="stack-sm" id="agency-sheet">
@@ -242,6 +256,7 @@ function CostSheet({
             <tr>
               <th className="col-item">Item</th>
               <th className="col-kind">Counts as</th>
+              {forCol && <th className="col-for">For</th>}
               <th className="col-qty">Qty</th>
               <th className="col-unit">Unit</th>
               <th className="col-rate">Rate</th>
@@ -252,16 +267,17 @@ function CostSheet({
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={editable ? 7 : 6} className="faint small sheet-empty">No agency lines yet. Add agency producer days, markup, travel or edit suite hours.</td>
+                <td colSpan={cols} className="faint small sheet-empty">No agency lines yet. Add agency producer days, markup, travel or edit suite hours.</td>
               </tr>
             )}
             {rows.map((r, i) => {
               const amount = lineTotal(r, production);
               if (!editable) {
                 return (
-                  <tr key={r.key}>
+                  <tr key={r.key} className={counts(r) ? undefined : "faint"}>
                     <td>{r.label}</td>
                     <td className="faint">{AGENCY_LINE_LABELS[r.kind]}</td>
+                    {forCol && <td className="faint">{vendorName(r.bidId)}</td>}
                     <td className="num">{r.unit === "flat" ? "" : r.quantity}</td>
                     <td className="faint">{r.unit === "flat" ? "" : UNIT_LABELS[r.unit]}</td>
                     <td className="num">{r.unit === "percent" || !r.rate ? "" : money(num(r.rate))}</td>
@@ -285,7 +301,7 @@ function CostSheet({
                 <tr
                   key={r.key}
                   data-row={r.key}
-                  className={`sheet-row ${r.state}`}
+                  className={`sheet-row ${r.state}${counts(r) ? "" : " not-counted"}`}
                   onBlur={(e) => {
                     if (!e.currentTarget.contains(e.relatedTarget as Node)) void save(r.key);
                   }}
@@ -298,6 +314,14 @@ function CostSheet({
                       {KINDS.map((k) => <option key={k} value={k}>{AGENCY_LINE_LABELS[k]}</option>)}
                     </select>
                   </td>
+                  {forCol && (
+                    <td>
+                      <select name="bid_id" value={r.bidId} onChange={(e) => set({ bidId: e.target.value })} onKeyDown={onKey} aria-label={`${r.label || `Line ${i + 1}`}: for which bid`}>
+                        <option value="">Every bid</option>
+                        {options.map((o) => <option key={o.id} value={o.id}>{o.vendor}</option>)}
+                      </select>
+                    </td>
+                  )}
                   <td>
                     <input name="quantity" className="num" inputMode="decimal" value={r.unit === "flat" && r.quantity === "1" ? "" : r.quantity} placeholder={r.unit === "flat" ? "1" : r.unit === "percent" ? "%" : "0"} onChange={(e) => set({ quantity: e.target.value })} onKeyDown={onKey} aria-label={`${r.label || `Line ${i + 1}`}: quantity`} />
                   </td>
@@ -328,9 +352,9 @@ function CostSheet({
           </tbody>
           <tfoot>
             <tr>
-              <td colSpan={5}>
+              <td colSpan={forCol ? 6 : 5}>
                 <span className="faint small">
-                  Markup {money(byKind("markup"))} · Fees {money(byKind("fee"))} · Pass-through {money(byKind("cost"))}
+                  {perVendor && basisName ? `Counted for ${basisName}: ` : ""}Markup {money(byKind("markup"))} · Fees {money(byKind("fee"))} · Pass-through {money(byKind("cost"))}
                 </span>
               </td>
               <td className="num strong">{money(total)}</td>

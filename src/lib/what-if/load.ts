@@ -96,7 +96,7 @@ export async function loadMargin(supabase: Client, job: JobRow): Promise<MarginB
     status: job.status,
     clientPrice: job.client_price_net == null ? null : Number(job.client_price_net),
     vendors: cmp.bids.filter((b) => b.status !== "declined" && b.total > 0).map((b) => ({ id: b.id, name: b.vendor, total: b.total, awarded: b.status === "awarded" })),
-    lines: ((costs ?? []) as AgencyCostRow[]).map((c) => ({ label: c.label, kind: c.kind, amount: Number(c.amount_net), percent: c.unit === "percent" ? Number(c.quantity) : null })),
+    lines: ((costs ?? []) as AgencyCostRow[]).map((c) => ({ label: c.label, kind: c.kind, amount: Number(c.amount_net), percent: c.unit === "percent" ? Number(c.quantity) : null, bidId: c.bid_id })),
     bookings: ((bookings ?? []) as FreelancerBookingRow[]).map((b) => ({ id: b.id, freelancer: "", freelancerId: b.freelancer_id, jobId: job.id, jobTitle: job.title, startsOn: b.starts_on, endsOn: b.ends_on, daysSold: Number(b.days_sold), daysWorked: b.days_worked == null ? null : Number(b.days_worked), buyRate: Number(b.buy_rate), sellRate: Number(b.sell_rate) })),
   };
 }

@@ -178,7 +178,7 @@ export default async function JobPage({
       discount: b.discount_net == null ? null : Number(b.discount_net),
     }));
     const summaries = compareBids(inputs, { budgetTarget: job.budget_target_net }).bids.filter((s) => s.total > 0);
-    const line = bottomLine(summaries, agencyCosts.map((c) => Number(c.amount_net)), job.budget_target_net);
+    const line = bottomLine(summaries, agencyCosts, job.budget_target_net);
     glance.cost = { total: line?.total ?? 0, budget: job.budget_target_net, over: line?.difference != null && line.difference < 0 };
     if (line) {
       const over = line.difference != null && line.difference < 0;

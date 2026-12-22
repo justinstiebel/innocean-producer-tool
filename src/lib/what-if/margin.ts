@@ -8,7 +8,7 @@ export type MarginBase = {
   status: JobStatus;
   clientPrice: number | null;
   vendors: { id: string; name: string; total: number; awarded: boolean }[];
-  lines: { label: string; kind: AgencyLineKind; amount: number; percent: number | null }[];
+  lines: { label: string; kind: AgencyLineKind; amount: number; percent: number | null; bidId?: string | null }[]; // bidId: one vendor's own line
   bookings: Booking[];
 };
 
@@ -42,11 +42,11 @@ export function whatIfMargin(base: MarginBase, s: MarginScenario): MarginResult 
   const vendor = cents(picked.total * (1 - s.vendorCut / 100));
 
   // Lines set as a percentage of production follow the vendor's price.
-  const linesAt = (production: number) => base.lines.map((l) => ({ kind: l.kind, amount: l.percent == null ? l.amount : cents((production * l.percent) / 100) }));
+  const linesAt = (production: number, bidId: string) => base.lines.filter((l) => !l.bidId || l.bidId === bidId).map((l) => ({ kind: l.kind, amount: l.percent == null ? l.amount : cents((production * l.percent) / 100) }));
   const sum = (ls: { kind: AgencyLineKind; amount: number }[], kinds: AgencyLineKind[]) => ls.filter((l) => kinds.includes(l.kind)).reduce((a, l) => a + l.amount, 0);
 
-  const start = linesAt(own.total);
-  let lines = linesAt(vendor);
+  const start = linesAt(own.total, own.id);
+  let lines = linesAt(vendor, picked.id);
   if (s.markup != null) lines = [...lines.filter((l) => l.kind !== "markup"), { kind: "markup" as const, amount: cents((vendor * s.markup) / 100) }];
   const markup = sum(lines, ["markup"]);
   const pass = sum(lines, ["cost"]);

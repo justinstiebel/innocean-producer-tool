@@ -5,7 +5,7 @@ import { PrintButton } from "@/components/PrintButton";
 import { requireUser } from "@/lib/session";
 import { canSeeCosts, formatMoney, seesAllJobs } from "@/lib/domain";
 import { foldFollowUps } from "@/lib/costs";
-import { additionalCosts, sheetColumn, sheetOrder } from "@/lib/sheet";
+import { additionalCosts, agencyFor, sheetColumn, sheetOrder } from "@/lib/sheet";
 import { readSummary } from "@/lib/treatments";
 import type { AgencyCostRow, BidLineRow, BidRow, JobRow, TreatmentRow } from "@/lib/database.types";
 
@@ -48,7 +48,6 @@ export default async function ClientViewPage({ params }: { params: Promise<{ id:
   const lines = folded.lines;
   const treatments = (tData ?? []) as TreatmentRow[];
   const agencyRows = ((costData ?? []) as AgencyCostRow[]).sort((a, b) => a.position - b.position);
-  const agency = Math.round(agencyRows.reduce((a, c) => a + Number(c.amount_net), 0) * 100) / 100;
   const money = (n: number | null) => formatMoney(n, job.currency);
 
   // Options: bids with figures that are still in play; the awarded one first.
@@ -61,7 +60,7 @@ export default async function ClientViewPage({ params }: { params: Promise<{ id:
       const treatment =
         treatments.find((t) => t.bid_id === b.id) ??
         treatments.find((t) => t.vendor.trim().toLowerCase() === b.vendor.trim().toLowerCase());
-      return { bid: b, sheet, production: sheet.total, summary: treatment ? readSummary(treatment.summary) : null };
+      return { bid: b, sheet, production: sheet.total, agency: agencyFor(agencyRows, b.id), summary: treatment ? readSummary(treatment.summary) : null };
     })
     .filter((o) => o.sheet.costs > 0)
     .sort((a, b) => Number(b.bid.status === "awarded") - Number(a.bid.status === "awarded"));
@@ -109,15 +108,15 @@ export default async function ClientViewPage({ params }: { params: Promise<{ id:
                   )}
                   <dl className="option-figures">
                     <div><dt>Production</dt><dd className="money">{money(o.production)}</dd></div>
-                    {agency > 0 && <div><dt>Agency costs</dt><dd className="money">{money(agency)}</dd></div>}
-                    <div className="grand"><dt>Total, net</dt><dd className="money">{money(o.production + agency)}</dd></div>
+                    {o.agency > 0 && <div><dt>Agency costs</dt><dd className="money">{money(o.agency)}</dd></div>}
+                    <div className="grand"><dt>Total, net</dt><dd className="money">{money(o.production + o.agency)}</dd></div>
                     {job.budget_target_net != null && (
                       <div>
                         <dt>Against budget</dt>
-                        <dd className={`money ${job.budget_target_net - (o.production + agency) >= 0 ? "under" : "over"}`}>
-                          {job.budget_target_net - (o.production + agency) >= 0
-                            ? `${money(job.budget_target_net - (o.production + agency))} under`
-                            : `${money(o.production + agency - job.budget_target_net)} over`}
+                        <dd className={`money ${job.budget_target_net - (o.production + o.agency) >= 0 ? "under" : "over"}`}>
+                          {job.budget_target_net - (o.production + o.agency) >= 0
+                            ? `${money(job.budget_target_net - (o.production + o.agency))} under`
+                            : `${money(o.production + o.agency - job.budget_target_net)} over`}
                         </dd>
                       </div>
                     )}

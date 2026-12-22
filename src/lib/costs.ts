@@ -227,12 +227,15 @@ export type BottomLine = {
 // The awarded bid if there is one, otherwise the lowest live bid as a working figure.
 export function bottomLine(
   summaries: BidSummary[],
-  agencyCosts: number[],
+  agencyCosts: (number | { amount_net: number; bid_id?: string | null })[],
   budgetTarget: number | null,
 ): BottomLine | null {
   const awarded = summaries.find((s) => s.status === "awarded");
   const basis = awarded ?? summaries.find((s) => s.lowestTotal);
-  const agency = round2(agencyCosts.reduce((a, b) => a + b, 0));
+  // A vendor's own lines (their buyouts) count only when that vendor is the basis.
+  const agency = round2(
+    agencyCosts.reduce<number>((a, c) => (typeof c === "number" ? a + c : !c.bid_id || c.bid_id === basis?.id ? a + Number(c.amount_net) : a), 0),
+  );
   if (!basis && agency === 0) return null;
   const production = basis?.total ?? 0;
   const total = round2(production + agency);
