@@ -7,7 +7,7 @@ import type { FormState } from "@/lib/action-helpers";
 import { BID_STATUSES, BID_STATUS_LABELS, COST_CATEGORIES, COST_CATEGORY_LABELS, ON_TOP } from "@/lib/costs";
 import { MAX_FILE_BYTES, formatBytes, formatMoney, parseAmount } from "@/lib/domain";
 import { uploadJobFile } from "@/lib/upload-client";
-import type { BidLineStatus, BidLineUnit, BidRow, CostCategory } from "@/lib/database.types";
+import type { BidLineStatus, BidLineUnit, BidRow, BidSubLine, CostCategory } from "@/lib/database.types";
 import { PrimaryButton } from "./PrimaryButton";
 
 type FileOption = { id: string; name: string };
@@ -118,7 +118,14 @@ export function NewBidForm({ jobId, currency, mainBids = [] }: { jobId: string; 
   );
 }
 
-type Line = { amount: number; note: string | null; unit?: BidLineUnit; quantity?: number | null; line_status?: BidLineStatus };
+type Line = { amount: number; note: string | null; unit?: BidLineUnit; quantity?: number | null; line_status?: BidLineStatus; detail?: BidSubLine[] | null };
+type DraftSub = { label: string; qty: string; rate: string };
+const subAmount = (d: DraftSub) => {
+  const q = parseAmount(d.qty || "1");
+  const r = parseAmount(d.rate);
+  return q == null || r == null || Number.isNaN(q) || Number.isNaN(r) ? 0 : q * r;
+};
+const filled = (rows: DraftSub[] | undefined) => (rows ?? []).filter((d) => d.label.trim());
 
 const UNIT_OPTIONS: { value: BidLineUnit; label: string }[] = [
   { value: "flat", label: "flat" },
@@ -150,7 +157,23 @@ export function BidEditForm({
     return out;
   }, [lines]);
   const [amounts, setAmounts] = useState<Record<string, string>>(initial);
+  // Detail lines inside a section, as SCoPE budgets list them. When a section has
+  // any, its amount is their sum.
+  const [subs, setSubs] = useState<Partial<Record<CostCategory, DraftSub[]>>>(() => {
+    const out: Partial<Record<CostCategory, DraftSub[]>> = {};
+    for (const c of COST_CATEGORIES) {
+      const d = lines[c]?.detail;
+      if (d?.length) out[c] = d.map((x) => ({ label: x.label, qty: String(x.qty), rate: String(x.rate) }));
+    }
+    return out;
+  });
+  const setSub = (c: CostCategory, i: number, patch: Partial<DraftSub>) =>
+    setSubs((s) => ({ ...s, [c]: (s[c] ?? []).map((d, j) => (j === i ? { ...d, ...patch } : d)) }));
+  const addSub = (c: CostCategory) => setSubs((s) => ({ ...s, [c]: [...(s[c] ?? []), { label: "", qty: "1", rate: "" }] }));
+  const dropSub = (c: CostCategory, i: number) => setSubs((s) => ({ ...s, [c]: (s[c] ?? []).filter((_, j) => j !== i) }));
+  const subSum = (c: CostCategory) => Math.round(filled(subs[c]).reduce((a, d) => a + subAmount(d), 0) * 100) / 100;
   const value = (c: CostCategory) => {
+    if (filled(subs[c]).length) return subSum(c);
     const n = parseAmount(amounts[c] ?? "");
     return n == null || Number.isNaN(n) ? 0 : n;
   };
@@ -232,16 +255,25 @@ export function BidEditForm({
           </p>
           <div className="cost-grid">
             {COST_CATEGORIES.map((c) => (
-              <div key={c} className="cost-line">
-                <label htmlFor={`line_${c}`} style={{ fontWeight: ON_TOP.includes(c) ? 500 : 400 }}>
-                  {COST_CATEGORY_LABELS[c]}
-                </label>
+              <div key={c} className="cost-block">
+              <div className="cost-line">
+                <span className="cost-name">
+                  <label htmlFor={`line_${c}`} style={{ fontWeight: ON_TOP.includes(c) ? 500 : 400 }}>
+                    {COST_CATEGORY_LABELS[c]}
+                  </label>
+                  {!readOnly && !subs[c]?.length && (
+                    <button type="button" className="quiet sub-button" onClick={() => addSub(c)} aria-label={`Break down ${COST_CATEGORY_LABELS[c]} into lines`}>
+                      Break down
+                    </button>
+                  )}
+                </span>
                 <input
                   id={`line_${c}`}
                   name={`line_${c}`}
                   inputMode="decimal"
                   placeholder="0"
-                  value={amounts[c] ?? ""}
+                  value={filled(subs[c]).length ? String(subSum(c)) : amounts[c] ?? ""}
+                  readOnly={filled(subs[c]).length > 0}
                   onChange={(e) => setAmounts((a) => ({ ...a, [c]: e.target.value }))}
                   aria-label={`${COST_CATEGORY_LABELS[c]} amount`}
                 />
@@ -273,6 +305,26 @@ export function BidEditForm({
                   defaultValue={v(`note_${c}`, lines[c]?.note ?? "")}
                   aria-label={`${COST_CATEGORY_LABELS[c]} note`}
                 />
+              </div>
+              <input type="hidden" name={`detail_${c}`} value={filled(subs[c]).length ? JSON.stringify(filled(subs[c]).map((d) => ({ label: d.label.trim(), qty: parseAmount(d.qty || "1") ?? 0, rate: parseAmount(d.rate) ?? 0 }))) : ""} />
+              {Boolean(subs[c]?.length) && (
+                <div className="sub-lines" aria-label={`${COST_CATEGORY_LABELS[c]} lines`}>
+                  {subs[c]!.map((d, i) => (
+                    <div key={i} className="sub-line">
+                      <input value={d.label} maxLength={120} placeholder="e.g. Director" readOnly={readOnly} onChange={(e) => setSub(c, i, { label: e.target.value })} aria-label="Line" />
+                      <input value={d.qty} inputMode="decimal" placeholder="1" readOnly={readOnly} onChange={(e) => setSub(c, i, { qty: e.target.value })} aria-label="How many" />
+                      <input value={d.rate} inputMode="decimal" placeholder="Rate" readOnly={readOnly} onChange={(e) => setSub(c, i, { rate: e.target.value })} aria-label="Rate" />
+                      <span className="money small">{formatMoney(Math.round(subAmount(d) * 100) / 100, bid.currency)}</span>
+                      {!readOnly && (
+                        <button type="button" className="quiet sub-button" onClick={() => dropSub(c, i)} aria-label="Remove line">Remove</button>
+                      )}
+                    </div>
+                  ))}
+                  {!readOnly && (
+                    <button type="button" className="quiet sub-button" onClick={() => addSub(c)}>Add a line</button>
+                  )}
+                </div>
+              )}
               </div>
             ))}
             <div className="cost-line total">

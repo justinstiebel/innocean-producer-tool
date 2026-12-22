@@ -153,7 +153,11 @@ export type BidLineRow = {
   unit: BidLineUnit;
   quantity: number | null;
   line_status: BidLineStatus;
+  detail: BidSubLine[] | null;
 };
+
+// One detail line inside a cost section (SCoPE style): what, how many, rate.
+export type BidSubLine = { label: string; qty: number; rate: number };
 
 export type BidLineStatus = "quoted" | "excluded" | "separate";
 
@@ -381,8 +385,8 @@ export type Database = {
       >;
       bid_lines: Table<
         BidLineRow,
-        { bid_id: string; job_id: string; category: CostCategory; amount_net: number; note?: string | null; unit?: BidLineUnit; quantity?: number | null; line_status?: BidLineStatus },
-        { amount_net?: number; note?: string | null; unit?: BidLineUnit; quantity?: number | null; line_status?: BidLineStatus }
+        { bid_id: string; job_id: string; category: CostCategory; amount_net: number; note?: string | null; unit?: BidLineUnit; quantity?: number | null; line_status?: BidLineStatus; detail?: BidSubLine[] | null },
+        { amount_net?: number; note?: string | null; unit?: BidLineUnit; quantity?: number | null; line_status?: BidLineStatus; detail?: BidSubLine[] | null }
       >;
       agency_costs: Table<
         AgencyCostRow,
