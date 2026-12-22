@@ -219,7 +219,11 @@ export function BidEditForm({
           </label>
         </div>
         <div className="row" style={{ alignItems: "flex-end" }}>
-          <label style={{ flex: "2 1 200px" }}>
+          <label style={{ flex: "2 1 160px" }}>
+            Shoot city
+            <input name="shoot_city" maxLength={60} placeholder="e.g. Barcelona" defaultValue={v("shoot_city", bid.shoot_city ?? "")} />
+          </label>
+          <label style={{ flex: "2 1 160px" }}>
             Shoot country
             <input name="shoot_country" maxLength={60} placeholder="e.g. Spain" defaultValue={v("shoot_country", bid.shoot_country ?? "")} />
           </label>

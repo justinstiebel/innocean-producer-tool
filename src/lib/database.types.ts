@@ -129,6 +129,7 @@ export type BidRow = {
   nda_place: string | null;
   nda_signatory: string | null;
   nda_signatory_title: string | null;
+  shoot_city: string | null;
   shoot_country: string | null;
   shoot_days: number | null;
   offer_valid_until: string | null;
@@ -387,7 +388,7 @@ export type Database = {
       bids: Table<
         BidRow,
         Partial<Omit<BidRow, "job_id" | "vendor">> & { job_id: string; vendor: string },
-        Partial<Pick<BidRow, "vendor" | "director" | "executive_producer" | "status" | "currency" | "received_on" | "notes" | "file_id" | "kind" | "follows_bid_id" | "nda_signed_on" | "shoot_country" | "shoot_days" | "offer_valid_until" | "discount_net" | "weather_day_net" | "payment_terms" | "exclusions" | "nda_sent_on" | "nda_address" | "nda_place" | "nda_signatory" | "nda_signatory_title">>
+        Partial<Pick<BidRow, "vendor" | "director" | "executive_producer" | "status" | "currency" | "received_on" | "notes" | "file_id" | "kind" | "follows_bid_id" | "nda_signed_on" | "shoot_city" | "shoot_country" | "shoot_days" | "offer_valid_until" | "discount_net" | "weather_day_net" | "payment_terms" | "exclusions" | "nda_sent_on" | "nda_address" | "nda_place" | "nda_signatory" | "nda_signatory_title">>
       >;
       bid_lines: Table<
         BidLineRow,

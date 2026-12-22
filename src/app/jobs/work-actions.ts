@@ -93,6 +93,7 @@ const bidSchema = z.object({
   file_id: optionalId,
   kind: z.enum(["main", "follow_up"]).default("main"),
   follows_bid_id: optionalId,
+  shoot_city: optional(60),
   shoot_country: optional(60),
   offer_valid_until: z
     .string()
@@ -140,6 +141,7 @@ function readBid(form: FormData) {
     file_id: str(form, "file_id"),
     kind: str(form, "kind") || undefined,
     follows_bid_id: str(form, "follows_bid_id"),
+    shoot_city: str(form, "shoot_city"),
     shoot_country: str(form, "shoot_country"),
     shoot_days: str(form, "shoot_days"),
     offer_valid_until: str(form, "offer_valid_until"),

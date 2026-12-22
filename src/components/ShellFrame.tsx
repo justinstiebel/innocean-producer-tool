@@ -35,6 +35,7 @@ const SECTION_LABELS: Record<string, string> = {
   vendors: "Vendors",
   treatments: "Treatments",
   bids: "Bids",
+  "what-if": "What if",
   timings: "Timings",
   buyouts: "Buyouts",
   client: "Client view",

@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BadgeCheck, Calculator, ChevronRight, Columns3, CornerDownRight, FileText, Lock, ReceiptText } from "lucide-react";
+import { BadgeCheck, Calculator, ChevronRight, Columns3, CornerDownRight, FileText, Lock, ReceiptText, Shuffle } from "lucide-react";
 import { NewBidForm } from "@/components/BidForms";
 import { setBidNda } from "@/app/jobs/work-actions";
 import { BottomLine } from "@/components/BottomLine";
 import { Section } from "@/components/Section";
+import { whatIfHref } from "@/lib/what-if/areas";
 import { requireUser } from "@/lib/session";
 import { canEditJob, canSeeCosts, formatMoney, seesAllJobs } from "@/lib/domain";
 import { BID_STATUS_LABELS, COST_CATEGORY_LABELS, bidLinesOf, compareBids, type BidInput } from "@/lib/costs";
@@ -74,7 +75,15 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
     <>
       <div className="stack-lg">
         <div className="page-head">
-          <h1>Bids</h1>
+          <div className="spread">
+            <h1>Bids</h1>
+            {withCosts.length > 0 && (
+              <Link className="button" href={whatIfHref(job.id, "bids")}>
+                <Shuffle size={16} strokeWidth={1.75} aria-hidden="true" />
+                What if…
+              </Link>
+            )}
+          </div>
           <div className="meta">
             <span>{job.job_number}</span>
             <span className="dot-sep">Budget target {money(job.budget_target_net)}</span>
