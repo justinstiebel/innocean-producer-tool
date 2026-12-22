@@ -296,6 +296,7 @@ export default async function JobPage({
           status={job.status}
           currency={job.currency}
           starters={STARTERS[job.status]}
+          ndaMissing={bids.filter((b) => b.status !== "declined" && !b.nda_signed_on).map((b) => b.vendor)}
           next={
             step ? (
               <div className="next-step studio-next">

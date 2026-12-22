@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BadgeCheck, Calculator, ChevronRight, Columns3, CornerDownRight, FileText, Lock, ReceiptText } from "lucide-react";
 import { NewBidForm } from "@/components/BidForms";
+import { setBidNda } from "@/app/jobs/work-actions";
 import { BottomLine } from "@/components/BottomLine";
 import { Section } from "@/components/Section";
 import { requireUser } from "@/lib/session";
@@ -121,6 +122,22 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
                           <Link href={`/jobs/${job.id}/bids/${b.id}#buyouts`} className="tag tone-warn">
                             <BadgeCheck size={12} aria-hidden="true" /> {toCheck.get(b.id)} buyout {toCheck.get(b.id) === 1 ? "line" : "lines"} to check
                           </Link>
+                        )}
+                        {editable ? (
+                          <form action={setBidNda}>
+                            <input type="hidden" name="job_id" value={job.id} />
+                            <input type="hidden" name="bid_id" value={b.id} />
+                            <input type="hidden" name="signed" value={b.nda_signed_on ? "0" : "1"} />
+                            <button
+                              type="submit"
+                              className={`nda-chip${b.nda_signed_on ? " on" : ""}`}
+                              title={b.nda_signed_on ? `NDA signed ${b.nda_signed_on}. Tap to undo.` : "Tap once the NDA is signed"}
+                            >
+                              {b.nda_signed_on ? "NDA ✓" : "NDA needed"}
+                            </button>
+                          </form>
+                        ) : (
+                          <span className={`nda-chip${b.nda_signed_on ? " on" : ""}`}>{b.nda_signed_on ? "NDA ✓" : "No NDA"}</span>
                         )}
                         <span className="tag">{BID_STATUS_LABELS[b.status]}</span>
                       </span>

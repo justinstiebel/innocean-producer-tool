@@ -57,7 +57,7 @@ export type RuleInput = {
   budget: number | null;
   currentCost: number | null; // awarded (or lowest) bid + follow-ups + agency costs
   awarded: boolean;
-  mainBids: { vendor: string; status: string; total: number; hasFile: boolean }[];
+  mainBids: { vendor: string; status: string; total: number; hasFile: boolean; nda?: boolean }[];
   bidMode: "single" | "double" | "triple";
   briefs: { creative: boolean; production: boolean; productionChangedAfterBids: boolean };
   treatments: { vendor: string; summarised: boolean }[];
@@ -97,6 +97,11 @@ export function ruleChecks(j: RuleInput): CheckItem[] {
   const wanted = j.bidMode === "triple" ? 3 : j.bidMode === "double" ? 2 : 1;
   if (j.status === "bidding" && live.length < wanted) {
     add({ key: "bids-missing", role: "producer", severity: live.length === 0 ? "now" : "soon", area: "bids", title: `${live.length} of ${wanted} bids in`, detail: live.length ? `Waiting on ${wanted - live.length} more to compare fairly.` : "No bids yet.", action: "Chase the outstanding production companies." });
+  }
+  // Nothing about the job goes to a production company before its NDA is signed.
+  const noNda = j.mainBids.filter((b) => b.status !== "declined" && b.nda === false);
+  if (noNda.length && (j.status === "briefing" || j.status === "bidding")) {
+    add({ key: "nda", role: "producer", severity: "soon", area: "bids", title: `NDA not signed: ${noNda.map((b) => b.vendor).join(", ")}`, detail: "Nothing about the job goes to a production company before its NDA is signed.", action: "Send the NDA and mark it signed on the bid." });
   }
   const noFile = live.filter((b) => !b.hasFile);
   if (noFile.length) add({ key: "bids-nofile", role: "cost", severity: "later", area: "bids", title: `${noFile.map((b) => b.vendor).join(", ")}: no bid document`, detail: "The figures can't be checked against the source, and buyouts can't be read from it.", action: "Upload the bid document." });

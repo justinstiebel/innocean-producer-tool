@@ -24,6 +24,7 @@ export function Studio({
   currency,
   starters,
   next,
+  ndaMissing = [],
   children,
 }: {
   jobId: string;
@@ -31,6 +32,7 @@ export function Studio({
   currency: string;
   starters: string[];
   next?: React.ReactNode;
+  ndaMissing?: string[];
   children?: React.ReactNode;
 }) {
   const router = useRouter();
@@ -139,7 +141,7 @@ export function Studio({
               {t.cards
                 .filter((c) => c.name !== "suggest_replies")
                 .map((c) => (
-                  <StudioCard key={c.id} card={c} state={t.states[c.id] ?? "open"} jobId={jobId} status={status} currency={currency} onSettle={(s) => settle(i, c.id, s)} />
+                  <StudioCard key={c.id} card={c} state={t.states[c.id] ?? "open"} jobId={jobId} status={status} currency={currency} ndaMissing={ndaMissing} onSettle={(s) => settle(i, c.id, s)} />
                 ))}
             </div>
           ),
@@ -188,7 +190,7 @@ export function Studio({
   );
 }
 
-type CardProps = { card: Card; state: CardState; jobId: string; status: JobStatus; currency: string; onSettle: (s: CardState) => void };
+type CardProps = { card: Card; state: CardState; jobId: string; status: JobStatus; currency: string; ndaMissing: string[]; onSettle: (s: CardState) => void };
 
 function StudioCard(props: CardProps) {
   const { card } = props;
@@ -394,7 +396,8 @@ function StageCard({ input, state, jobId, status, onSettle }: CardProps & { inpu
   );
 }
 
-function DraftCard({ input, state, onSettle }: CardProps & { input: CardInput<"draft_message"> }) {
+function DraftCard({ input, state, ndaMissing, onSettle }: CardProps & { input: CardInput<"draft_message"> }) {
+  const noNda = ndaMissing.find((v) => input.to.toLowerCase().includes(v.toLowerCase()));
   const [body, setBody] = useState(input.body);
   const [copied, setCopied] = useState(false);
   const mailto = `mailto:?subject=${encodeURIComponent(input.subject ?? "")}&body=${encodeURIComponent(body)}`;
@@ -404,6 +407,7 @@ function DraftCard({ input, state, onSettle }: CardProps & { input: CardInput<"d
         <span className="notation">Draft to {input.to}</span>
         {state === "done" && <span className="scard-done notation"><Check size={12} strokeWidth={2.5} aria-hidden="true" /> Taken</span>}
       </div>
+      {noNda && <p className="notice error" role="alert">No signed NDA from {noNda} yet. Get it signed before anything about the job goes out.</p>}
       {input.subject && <p className="scard-subject">{input.subject}</p>}
       <textarea className="scard-draft" aria-label="Draft" value={body} onChange={(e) => setBody(e.target.value)} rows={Math.min(10, body.split("\n").length + 1)} />
       <div className="scard-actions">

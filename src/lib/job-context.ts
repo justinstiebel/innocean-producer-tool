@@ -126,7 +126,7 @@ export async function loadJobContext(supabase: Client, jobId: string, canSeeCost
       const parent = b.follows_bid_id ? allBids.find((x) => x.id === b.follows_bid_id)?.vendor : null;
       return [
         `### ${b.kind === "follow_up" ? `Follow-up bid from ${b.vendor} (adds to ${parent ?? "main bid"})` : `Bid from ${b.vendor}`}: ${b.status}`,
-        [b.director && `Director ${b.director}`, b.executive_producer && `EP ${b.executive_producer}`, b.received_on && `received ${b.received_on}`, b.file_id ? "bid document uploaded" : "no bid document"].filter(Boolean).join(", "),
+        [b.director && `Director ${b.director}`, b.executive_producer && `EP ${b.executive_producer}`, b.received_on && `received ${b.received_on}`, b.file_id ? "bid document uploaded" : "no bid document", b.kind === "follow_up" ? null : b.nda_signed_on ? `NDA signed ${b.nda_signed_on}` : "NDA NOT signed"].filter(Boolean).join(", "),
         ls.length ? ls.map((l) => `- ${COST_CATEGORY_LABELS[l.category]}: ${money(Number(l.amount_net))}${l.note ? ` (${l.note})` : ""}`).join("\n") : "- no figures entered",
         b.notes ? `Notes: ${cut(b.notes, 1500)}` : null,
       ]
@@ -134,6 +134,32 @@ export async function loadJobContext(supabase: Client, jobId: string, canSeeCost
         .join("\n");
     });
     out.push(`## Bids (net, ${job.currency})\n${bidText.join("\n\n") || "None yet."}`);
+    // Learning from past jobs, cost only and like for like: the same
+    // company's bids on other jobs this person can see, line by line.
+    const vendors = [...new Set(allBids.filter((b) => b.kind !== "follow_up").map((b) => b.vendor))].slice(0, 10);
+    if (vendors.length) {
+      const { data: pastData } = await supabase.from("bids").select("id, job_id, vendor, status, received_on, created_at, currency, kind").neq("job_id", jobId).in("vendor", vendors).order("created_at", { ascending: false }).limit(40);
+      const past = (pastData ?? []) as Pick<BidRow, "id" | "job_id" | "vendor" | "status" | "received_on" | "created_at" | "currency" | "kind">[];
+      if (past.length) {
+        const [{ data: pastLines }, { data: pastJobs }] = await Promise.all([
+          supabase.from("bid_lines").select("bid_id, category, amount_net").in("bid_id", past.map((b) => b.id)),
+          supabase.from("jobs").select("id, job_number, title, created_at").in("id", [...new Set(past.map((b) => b.job_id))]),
+        ]);
+        const jobsById = new Map(((pastJobs ?? []) as Pick<JobRow, "id" | "job_number" | "title" | "created_at">[]).map((j) => [j.id, j]));
+        const linesOf = (id: string) => ((pastLines ?? []) as Pick<BidLineRow, "bid_id" | "category" | "amount_net">[]).filter((l) => l.bid_id === id);
+        const text = past.map((b) => {
+          const pj = jobsById.get(b.job_id);
+          const year = (b.received_on ?? b.created_at).slice(0, 4);
+          const ls = linesOf(b.id).map((l) => `${COST_CATEGORY_LABELS[l.category]} ${formatMoney(Number(l.amount_net), b.currency)}`).join("; ");
+          return `- ${b.vendor}, ${year}, job ${pj?.job_number ?? "?"}${b.kind === "follow_up" ? " (follow-up)" : ""}, bid ${b.status}: ${ls || "no figures entered"}`;
+        });
+        out.push(
+          `## The same companies on other jobs (cost history only)
+Use only for like-for-like cost: same company, same cost line, over time. Never compare the creative or the treatments. Country and unit rates are not recorded, so say what was compared and that scope may differ; the creative may explain a difference.
+${text.join("\n")}`,
+        );
+      }
+    }
     const flagText = cmp.bids.flatMap((s) => s.flags.map((f) => `- ${s.vendor}: ${f.text}`));
     if (flagText.length) out.push(`## Calculated checks on the bids\n${flagText.join("\n")}`);
     out.push(
