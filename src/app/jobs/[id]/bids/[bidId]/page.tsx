@@ -1,16 +1,20 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, BadgeCheck, Flag, ReceiptText, ShieldCheck, Trash2 } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Columns3, Flag, ReceiptText, ShieldCheck, Trash2 } from "lucide-react";
 import { NdaPanel } from "@/components/NdaPanel";
 import { BidEditForm } from "@/components/BidForms";
+import { BidSheet } from "@/components/BidSheet";
+import { PdfPages } from "@/components/PdfPages";
+import { ReadBudget } from "@/components/ReadBudget";
 import { BuyoutProposals } from "@/components/BuyoutProposals";
 import { FlagLineForm, ScanBidButton } from "@/components/BuyoutProposalForms";
 import { aiEnabled } from "@/lib/ai";
 import { buyoutStatus, todayIso, STATUS_LABELS as BUYOUT_STATUS_LABELS } from "@/lib/buyouts";
 import { Accordion, Section } from "@/components/Section";
 import { requireUser } from "@/lib/session";
-import { canEditJob, canSeeCosts, seesAllJobs } from "@/lib/domain";
+import { canEditJob, canSeeCosts, formatMoney, seesAllJobs } from "@/lib/domain";
 import { BID_STATUS_LABELS } from "@/lib/costs";
+import { sheetColumn, splitSections } from "@/lib/sheet";
 import type { BidLineRow, BidRow, BuyoutProposalRow, BuyoutRow, CostCategory, JobFileRow, JobRow } from "@/lib/database.types";
 import { deleteBid } from "../../../work-actions";
 
@@ -23,10 +27,10 @@ export default async function BidPage({
   searchParams,
 }: {
   params: Promise<{ id: string; bidId: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; view?: string }>;
 }) {
   const { id, bidId } = await params;
-  const { error } = await searchParams;
+  const { error, view: asked } = await searchParams;
   if (!UUID.test(id) || !UUID.test(bidId)) notFound();
   const { supabase, profile } = await requireUser();
 
@@ -38,21 +42,31 @@ export default async function BidPage({
   const viewer = { role: me?.role ?? null, isAdmin: seesAllJobs(profile) };
   if (!canSeeCosts(viewer)) notFound();
 
-  const [{ data: bidData }, { data: lineData }, { data: fileData }, { data: mainData }, { data: propData }, { data: buyData }] = await Promise.all([
+  const [{ data: bidData }, { data: lineData }, { data: fileData }, { data: mainData }, { data: propData }, { data: buyData }, { data: otherLines }] = await Promise.all([
     supabase.from("bids").select("*").eq("id", bidId).eq("job_id", id).maybeSingle(),
     supabase.from("bid_lines").select("*").eq("bid_id", bidId),
     supabase.from("job_files").select("*").eq("job_id", id).eq("kind", "bid").order("created_at", { ascending: false }),
     supabase.from("bids").select("id, vendor").eq("job_id", id).eq("kind", "main").neq("id", bidId).order("created_at"),
     supabase.from("buyout_proposals").select("*").eq("bid_id", bidId).order("created_at"),
     supabase.from("buyouts").select("*").eq("job_id", id),
+    supabase.from("bid_lines").select("bid_id").eq("job_id", id).neq("bid_id", bidId).limit(1),
   ]);
   if (!bidData) notFound();
   const bid = bidData as BidRow;
   const lines = Object.fromEntries(
-    ((lineData ?? []) as BidLineRow[]).map((l) => [l.category, { amount: Number(l.amount_net), note: l.note, unit: l.unit, quantity: l.quantity == null ? null : Number(l.quantity), line_status: l.line_status, detail: l.detail }]),
+    splitSections((lineData ?? []) as BidLineRow[]).map((l) => [l.category, { amount: Number(l.amount_net), note: l.note, unit: l.unit, quantity: l.quantity == null ? null : Number(l.quantity), line_status: l.line_status, detail: l.detail }]),
   ) as Partial<Record<CostCategory, { amount: number; note: string | null; unit: BidLineRow["unit"]; quantity: number | null; line_status: BidLineRow["line_status"]; detail: BidLineRow["detail"] }>>;
   const files = ((fileData ?? []) as JobFileRow[]).map((f) => ({ id: f.id, name: f.name }));
   const editable = canEditJob(viewer);
+  const sheet = sheetColumn(bid, (lineData ?? []) as BidLineRow[]);
+  const file = ((fileData ?? []) as JobFileRow[]).find((f) => f.id === bid.file_id) ?? null;
+  const pdf = file && /\.pdf$/i.test(file.name) ? file : null;
+  const others = (otherLines ?? []).length > 0;
+  // A bid opens on its figures; one without any opens where they are entered.
+  const view = asked === "pdf" && file ? "pdf" : asked === "edit" || (asked !== "bid" && sheet.total <= 0) ? "edit" : "bid";
+  // Lines taken over from the PDF must show in an edit form that is already open.
+  const stamp = ((lineData ?? []) as BidLineRow[]).some((l) => l.detail?.some((d) => d.code)) ? "read" : "typed";
+  const lineCount = Object.values(sheet.cells).reduce((a, c) => a + Object.values(c!.lines).flat().length, 0);
   const mainBids = ((mainData ?? []) as { id: string; vendor: string }[]).map((b) => ({ id: b.id, name: b.vendor }));
   const proposals = (propData ?? []) as BuyoutProposalRow[];
   const open = proposals.filter((p) => p.status === "proposed");
@@ -89,16 +103,50 @@ export default async function BidPage({
           </Section>
         )}
 
-        <Section
-          id="bid"
-          icon={ReceiptText}
-          title="Bid"
-          description="Enter the figures from the vendor’s bid, and upload the bid itself so anyone can check the source."
-        >
-          <div className="section-body padded">
-            <BidEditForm bid={bid} lines={lines} files={files} readOnly={!editable} mainBids={mainBids} />
-          </div>
-        </Section>
+        <nav className="bid-views" aria-label="This bid">
+          {[
+            { key: "bid", label: "Bid" },
+            ...(file ? [{ key: "pdf", label: "Vendor’s file" }] : []),
+            { key: "edit", label: editable ? "Edit" : "Details" },
+          ].map((t) => (
+            <Link key={t.key} href={`/jobs/${job.id}/bids/${bid.id}?view=${t.key}`} scroll={false} aria-current={view === t.key ? "page" : undefined}>{t.label}</Link>
+          ))}
+          {others && sheet.total > 0 && (
+            <Link href={`/jobs/${job.id}/bids#compare`} className="bid-compare"><Columns3 size={14} aria-hidden="true" /> Side by side</Link>
+          )}
+        </nav>
+
+        {view === "bid" && (
+          <section id="sheet" className="stack" aria-label="The bid">
+            <dl className="wi-tiles">
+              <div className="wi-tile"><dt>Total, net</dt><dd><strong>{formatMoney(sheet.total, bid.currency)}</strong></dd></div>
+              {sheet.facts.days && sheet.total > 0 && <div className="wi-tile"><dt>Per shoot day</dt><dd><strong>{formatMoney(Math.round(sheet.total / Number(bid.shoot_days)), bid.currency)}</strong><span>{sheet.facts.days} {sheet.facts.location}</span></dd></div>}
+              <div className="wi-tile"><dt>Lines</dt><dd><strong>{lineCount || "–"}</strong>{!lineCount && <span>only totals so far</span>}</dd></div>
+              {bid.offer_valid_until && <div className="wi-tile"><dt>Valid until</dt><dd><strong>{new Date(`${bid.offer_valid_until}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</strong></dd></div>}
+            </dl>
+            {editable && pdf && !lineCount && <ReadBudget jobId={job.id} bidId={bid.id} href={`/jobs/${job.id}/files/${pdf.id}`} currency={bid.currency} entered={sheet.total} />}
+            <BidSheet cols={[{ ...sheet, comments: [bid.exclusions && `Not included: ${bid.exclusions}`, bid.payment_terms && `Payment: ${bid.payment_terms}`, bid.notes].filter(Boolean).join("\n\n") || null }]} currency={bid.currency} start="rows" />
+          </section>
+        )}
+
+        {view === "pdf" && file && (
+          <section id="file" aria-label="Vendor’s file">
+            {pdf ? (
+              <PdfPages href={`/jobs/${job.id}/files/${pdf.id}`} name={pdf.name} />
+            ) : (
+              <p className="notice">{file.name} can’t be shown here. <a href={`/jobs/${job.id}/files/${file.id}`}>Download it</a> to open it.</p>
+            )}
+          </section>
+        )}
+
+        {view === "edit" && (
+          <Section id="bid" icon={ReceiptText} title={editable ? "Edit the bid" : "Details"}>
+            <div className="section-body padded stack">
+              {editable && pdf && <ReadBudget jobId={job.id} bidId={bid.id} href={`/jobs/${job.id}/files/${pdf.id}`} currency={bid.currency} entered={sheet.total} />}
+              <BidEditForm key={stamp} bid={bid} lines={lines} files={files} readOnly={!editable} mainBids={mainBids} />
+            </div>
+          </Section>
+        )}
 
         {bid.nda_signed_on && (
           <Accordion icon={ShieldCheck} title="NDA" summary={`Signed ${bid.nda_signed_on}`}>

@@ -1,12 +1,12 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { ChevronRight, RotateCcw } from "lucide-react";
-import { TableMoney } from "@/components/Money";
+import { RotateCcw } from "lucide-react";
+import { BidSheet } from "@/components/BidSheet";
 import { How, Pick, Tiles } from "@/components/WhatIfParts";
-import { COST_CATEGORIES, COST_CATEGORY_LABELS } from "@/lib/costs";
 import { formatMoney } from "@/lib/domain";
+import { sheetSection, type SheetColumn } from "@/lib/sheet";
 import { AS_BID, DEFAULT_HOURS, citiesIn, perUnit, whatIfBids, type Scenario, type Unit, type WhatIfBid, type WhatIfColumn, type WhatIfLine } from "@/lib/what-if/bids";
 import type { CostCategory } from "@/lib/database.types";
 
@@ -39,7 +39,6 @@ export function WhatIfBids({
   const [s, setS] = useState<Scenario>({ ...AS_BID, city: known, days: start.days });
   const [unit, setUnit] = useState<Unit>("total");
   const [hours, setHours] = useState(DEFAULT_HOURS);
-  const [open, setOpen] = useState<CostCategory[]>([]);
 
   const cols = whatIfBids(bids, s, past);
   const plain = whatIfBids(bids, AS_BID);
@@ -49,10 +48,6 @@ export function WhatIfBids({
   const show = (n: number, days: number | null) => {
     const v = perUnit(n, unit, days, hours);
     return v == null ? "–" : money(v);
-  };
-  const cell = (n: number, days: number | null) => {
-    const v = perUnit(n, unit, days, hours);
-    return v == null ? "–" : <TableMoney amount={Math.round(v)} currency={currency} />;
   };
 
   if (cols.length === 0) {
@@ -72,7 +67,6 @@ export function WhatIfBids({
   const noCity = cols.filter((c) => !c.bidCity).map((c) => c.company);
   const noDays = cols.filter((c) => !c.bidDays).map((c) => c.company);
   const hasGaps = plain.some((c) => c.gaps.length);
-  const sections = COST_CATEGORIES.filter((c) => cols.some((x) => x.lines.some((l) => l.category === c)));
   const anyAssumed = cols.some((c) => c.assumed > 0) || (unit === "hour");
   const sources = [...new Set(cols.flatMap((c) => c.lines.filter((l) => l.how === "city").flatMap((l) => l.from)))];
 
@@ -180,80 +174,26 @@ export function WhatIfBids({
             </label>
           )}
         </div>
-        <div className="table-wrap">
-          <table className="compare wi-table">
-            <thead>
-              <tr>
-                <th scope="col">Cost line</th>
-                {cols.map((c) => <th key={c.id} scope="col">{c.company}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {sections.map((cat) => {
-                const isOpen = open.includes(cat);
-                const labels = labelsOf(cols, cat);
-                return (
-                  <Fragment key={cat}>
-                    <tr>
-                      <th scope="row">
-                        <button type="button" className="wi-section" aria-expanded={isOpen} onClick={() => setOpen((o) => (isOpen ? o.filter((x) => x !== cat) : [...o, cat]))}>
-                          <ChevronRight size={14} aria-hidden="true" /> {COST_CATEGORY_LABELS[cat]}
-                        </button>
-                      </th>
-                      {cols.map((c) => {
-                        const ls = c.lines.filter((l) => l.category === cat);
-                        const sum = ls.reduce((a, l) => a + l.after, 0);
-                        return (
-                          <td key={c.id} className={ls.some((l) => l.assumed) ? "assumed" : undefined}>
-                            {ls.length ? cell(sum, c.days) : <span className="faint">–</span>}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                    {isOpen && labels.map(({ key, label }) => {
-                      const shoot = cols.flatMap((c) => c.lines).find((l) => l.key === key)?.shoot ?? false;
-                      return (
-                        <tr key={key} className="wi-line">
-                          <th scope="row">
-                            <span className="wi-line-name">{label ?? "Whole section"}</span>
-                            <button
-                              type="button"
-                              className="wi-moves"
-                              aria-pressed={shoot}
-                              title="Does this cost depend on where and how long the shoot is?"
-                              onClick={() => set({ overrides: { ...s.overrides, [key]: !shoot } })}
-                            >
-                              {shoot ? "Shoot cost" : "Stays with vendor"}
-                            </button>
-                          </th>
-                          {cols.map((c) => {
-                            const l = c.lines.find((x) => x.key === key);
-                            return (
-                              <td key={c.id} className={l?.assumed ? "assumed" : undefined}>
-                                {l ? cell(l.after, c.days) : <span className="faint">–</span>}
-                                {l && note(l, s) && <span className="wi-note">{note(l, s)}</span>}
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      );
-                    })}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-            <tfoot>
-              <tr className="sub-row">
-                <td>Shoot costs</td>
-                {cols.map((c) => <td key={c.id}>{cell(c.shootCosts, c.days)}</td>)}
-              </tr>
-              <tr>
-                <td>Total, after discount</td>
-                {cols.map((c) => <td key={c.id} className={cols.length > 1 && c.after === lowest ? "low" : undefined}>{cell(c.after, c.days)}</td>)}
-              </tr>
-            </tfoot>
-          </table>
-        </div>
+        <BidSheet
+          cols={cols.map((c) => toSheet(c, bids, s, perUnit(1, unit, c.days, hours)))}
+          currency={currency}
+          start="sections"
+          colours
+          lineAction={(_, l) => {
+            const shoot = cols.flatMap((c) => c.lines).find((x) => x.key === l.key)?.shoot ?? false;
+            return l.key ? (
+              <button
+                type="button"
+                className="wi-moves"
+                aria-pressed={shoot}
+                title="Does this cost depend on where and how long the shoot is?"
+                onClick={() => set({ overrides: { ...s.overrides, [l.key!]: !shoot } })}
+              >
+                {shoot ? "Shoot cost" : "Stays with vendor"}
+              </button>
+            ) : null;
+          }}
+        />
       </section>
     </div>
   );
@@ -261,10 +201,44 @@ export function WhatIfBids({
 
 const list = (names: string[]) => (names.length < 2 ? names.join("") : `${names.slice(0, -1).join("; ")} and ${names[names.length - 1]}`);
 
-function labelsOf(cols: WhatIfColumn[], cat: CostCategory) {
-  const out = new Map<string, string | null>();
-  for (const c of cols) for (const l of c.lines) if (l.category === cat && !out.has(l.key)) out.set(l.key, l.label);
-  return [...out].map(([key, label]) => ({ key, label }));
+// The played-through bid in the triple bid sheet's rows.
+function toSheet(c: WhatIfColumn, bids: WhatIfBid[], s: Scenario, scale: number | null): SheetColumn {
+  const cells: SheetColumn["cells"] = {};
+  for (const l of c.lines) {
+    const cell = (cells[l.category] ??= { amount: 0, status: "quoted", note: null, subs: {}, lines: {}, assumed: false });
+    cell.amount += l.after;
+    cell.assumed ||= l.assumed;
+    const row = l.sub ?? "";
+    const sections = sheetSection(l.category);
+    // A section without detail lines has nothing to show per lettered row.
+    if (l.label == null && sections?.subs.length) {
+      cell.note = note(l, s);
+      continue;
+    }
+    if (row) cell.subs[row] = (cell.subs[row] ?? 0) + l.after;
+    (cell.lines[row] ??= []).push({ label: l.label ?? "Whole section", qty: 1, rate: l.after, amount: l.after, key: l.key, note: note(l, s), assumed: l.assumed });
+  }
+  const at = (k: CostCategory) => cells[k]?.amount ?? 0;
+  const markup = at("production_fee");
+  const contingency = at("contingency");
+  const costs = Object.values(cells).reduce((a, x) => a + x.amount, 0) - markup - contingency;
+  const bid = bids.find((b) => b.id === c.id);
+  return {
+    id: c.id,
+    vendor: c.company,
+    facts: { director: c.director, dop: bid?.dop ?? null, days: c.days ? `${c.days}x` : null, location: c.city, format: bid?.format ?? null },
+    cells,
+    costs,
+    markup,
+    markupPct: costs > 0 ? markup / costs : null,
+    contingency,
+    discount: Math.round((costs + markup + contingency - c.after) * 100) / 100,
+    total: c.after,
+    weatherDay: bid?.weatherDay ?? null,
+    secondYear: null,
+    comments: null,
+    scale: scale === 1 ? undefined : scale,
+  };
 }
 
 // Where a figure comes from, in a few words.

@@ -4,12 +4,13 @@ import { BadgeCheck, Calculator, ChevronRight, Columns3, CornerDownRight, FileTe
 import { NewBidForm } from "@/components/BidForms";
 import { setBidNda } from "@/app/jobs/work-actions";
 import { BottomLine } from "@/components/BottomLine";
-import { TableMoney } from "@/components/Money";
+import { BidSheet } from "@/components/BidSheet";
 import { Accordion, Section } from "@/components/Section";
 import { whatIfHref } from "@/lib/what-if/areas";
 import { requireUser } from "@/lib/session";
 import { canEditJob, canSeeCosts, formatMoney, seesAllJobs } from "@/lib/domain";
-import { BID_STATUS_LABELS, COST_CATEGORY_LABELS, bidLinesOf, compareBids, type BidInput } from "@/lib/costs";
+import { BID_STATUS_LABELS, bidLinesOf, compareBids, type BidInput } from "@/lib/costs";
+import { additionalCosts, sheetColumn, sheetOrder } from "@/lib/sheet";
 import type { AgencyCostRow, BidLineRow, BidRow, JobRow } from "@/lib/database.types";
 
 export const instant = false;
@@ -47,7 +48,7 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
   ]);
   const allBids = (bidData ?? []) as BidRow[];
   // Follow-up bids add to the main bid they follow; they don't compete with it.
-  const bids = allBids.filter((b) => b.kind !== "follow_up");
+  const bids = sheetOrder(allBids.filter((b) => b.kind !== "follow_up"));
   const followUps = allBids.filter((b) => b.kind === "follow_up");
   const toCheck = new Map<string, number>();
   for (const p of (propData ?? []) as { bid_id: string }[]) toCheck.set(p.bid_id, (toCheck.get(p.bid_id) ?? 0) + 1);
@@ -73,6 +74,13 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
   const several = running.length > 1;
   const lowest = several ? Math.min(...running.map((s) => s.total)) : null;
   const scale = Math.max(1, Number(job.budget_target_net ?? 0), ...withCosts.map((s) => s.total));
+  const sheets = bids
+    .filter((b) => (summary.get(b.id)?.total ?? 0) > 0)
+    .map((b) => sheetColumn(b, lines.filter((l) => l.bid_id === b.id), {
+      href: `/jobs/${job.id}/bids/${b.id}`,
+      tag: b.status === "awarded" || b.status === "declined" ? BID_STATUS_LABELS[b.status] : undefined,
+      comments: b.exclusions ? `Not included: ${b.exclusions}` : null,
+    }));
   // Bids in another currency than the job can't be compared fairly; say so instead of mixing.
   const otherCurrency = bids.filter((b) => b.currency !== job.currency);
 
@@ -203,52 +211,13 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
                   {otherCurrency.map((b) => b.vendor).join(", ")} {otherCurrency.length === 1 ? "is" : "are"} not in {job.currency}. Convert before comparing.
                 </p>
               )}
-              <div className="table-wrap">
-                <table className="compare heat">
-                  <thead>
-                    <tr>
-                      <th scope="col">Cost line</th>
-                      {withCosts.map((s) => (
-                        <th key={s.id} scope="col">
-                          {s.vendor}
-                          {s.status === "declined" && <span className="faint"> (declined)</span>}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {comparison.matrix.map((row) => (
-                      <tr key={row.category}>
-                        <th scope="row" style={{ fontWeight: 400 }}>{COST_CATEGORY_LABELS[row.category]}</th>
-                        {withCosts.map((s) => {
-                          const v = row.amounts[s.id];
-                          const several = row.low != null && row.high != null && row.low !== row.high && s.status !== "declined";
-                          const cls = v == null ? "none" : several && v === row.low ? "low" : several && v === row.high ? "high" : undefined;
-                          return (
-                            <td key={s.id} className={cls}>
-                              {v == null ? "–" : <TableMoney amount={v} currency={job.currency} />}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr className="sub-row">
-                      <td>Direct costs</td>
-                      {withCosts.map((s) => <td key={s.id}><TableMoney amount={s.direct} currency={job.currency} /></td>)}
-                    </tr>
-                    <tr>
-                      <td>Total</td>
-                      {withCosts.map((s) => (
-                        <td key={s.id} className={s.lowestTotal && withCosts.length > 1 ? "low" : undefined}>
-                          <TableMoney amount={s.total} currency={job.currency} />
-                        </td>
-                      ))}
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
+              <BidSheet
+                cols={sheets}
+                currency={job.currency}
+                extras={additionalCosts(agencyCosts, sheets.map((c) => c.id))}
+                budget={job.budget_target_net == null ? null : Number(job.budget_target_net)}
+                colours
+              />
             </div>
           </Section>
         )}

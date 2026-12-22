@@ -9,7 +9,7 @@ import { runBuyoutScan } from "@/lib/buyout-scan-run";
 import { parseAmount } from "@/lib/domain";
 import { BID_STATUSES, BRIEF_KINDS, COST_CATEGORIES } from "@/lib/costs";
 import { TOO_FAST, dbError, signedInWriter, typed, uuid, type FormState } from "@/lib/action-helpers";
-import type { BidLineStatus, BidLineUnit, BidStatus, BidSubLine, BriefKind, CostCategory } from "@/lib/database.types";
+import type { BidLineRow, BidLineStatus, BidLineUnit, BidStatus, BidSubLine, BriefKind, CostCategory } from "@/lib/database.types";
 
 // Briefs, bids and agency costs. The database decides who may do what;
 // these actions check the shape of what was sent.
@@ -110,8 +110,16 @@ const bidSchema = z.object({
     .optional()
     .transform((s) => (s ? parseAmount(s) : null))
     .refine((n) => n === null || (Number.isFinite(n) && n >= 0 && n < 1e9), "Weather day: enter an amount like 18000."),
+  second_year_net: z
+    .string()
+    .optional()
+    .transform((s) => (s ? parseAmount(s) : null))
+    .refine((n) => n === null || (Number.isFinite(n) && n >= 0 && n < 1e9), "2nd year: enter an amount like 40000."),
   payment_terms: optional(1000),
   exclusions: optional(4000),
+  dop: optional(120),
+  shoot_dates: optional(80),
+  shoot_format: optional(80),
   shoot_days: z
     .string()
     .optional()
@@ -149,6 +157,10 @@ function readBid(form: FormData) {
     weather_day_net: str(form, "weather_day_net"),
     payment_terms: str(form, "payment_terms"),
     exclusions: str(form, "exclusions"),
+    second_year_net: str(form, "second_year_net"),
+    dop: str(form, "dop"),
+    shoot_dates: str(form, "shoot_dates"),
+    shoot_format: str(form, "shoot_format"),
   });
 }
 
@@ -156,8 +168,16 @@ function readBid(form: FormData) {
 // vendor counts it (flat, per day, week, hour or item) and how many.
 type ReadLine = { category: CostCategory; amount_net: number; note: string | null; unit: BidLineUnit; quantity: number | null; line_status: BidLineStatus; detail: BidSubLine[] | null };
 const subLineSchema = z
-  .array(z.object({ label: z.string().trim().min(1).max(120), qty: z.number().positive().lt(100000), rate: z.number().min(0).lt(1000000000) }))
-  .max(60);
+  .array(
+    z.object({
+      label: z.string().trim().min(1).max(120),
+      qty: z.number().positive().lt(100000),
+      rate: z.number().min(0).lt(1000000000),
+      sub: z.string().regex(/^[a-k]$/).optional(),
+      code: z.string().regex(/^\d{1,2}\.\d{3,4}$/).optional(),
+    }),
+  )
+  .max(300);
 // The detail lines under a section, sent by the editor as JSON. Empty rows are dropped.
 function readDetail(raw: string | null): { detail: BidSubLine[] | null; error?: string } {
   if (!raw) return { detail: null };
@@ -218,7 +238,7 @@ export async function createBid(_prev: FormState, form: FormData): Promise<FormS
   if (parsed.data.file_id) scanLater(supabase, data.id);
 
   revalidatePath(`/jobs/${jobId.data}/bids`);
-  redirect(`/jobs/${jobId.data}/bids/${data.id}`);
+  redirect(`/jobs/${jobId.data}/bids/${data.id}?view=edit`);
 }
 
 export async function updateBid(_prev: FormState, form: FormData): Promise<FormState> {
@@ -267,6 +287,65 @@ export async function updateBid(_prev: FormState, form: FormData): Promise<FormS
   if (newFile) scanLater(supabase, bidId.data);
   revalidatePath(`/jobs/${jobId.data}`, "layout");
   return { ok: newFile && aiEnabled() ? "Bid saved. Reading the new file for buyouts now; refresh in a minute to see them." : "Bid saved." };
+}
+
+// Takes over the lines read from the vendor's budget PDF. They replace the
+// bid's figures; what was marked excluded or quoted separately stays marked
+// where the budget has nothing, and notes stay.
+const budgetSchema = z.object({
+  sections: z.array(z.object({ category: z.enum(COST_CATEGORIES), amount: z.number().min(0).lt(1e9), detail: subLineSchema })).max(COST_CATEGORIES.length),
+  markup: z.number().min(0).lt(1e9),
+  discount: z.number().min(0).lt(1e9),
+  validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+});
+
+export async function saveBudgetLines(_prev: FormState, form: FormData): Promise<FormState> {
+  const { supabase, profile, limited } = await signedInWriter();
+  if (limited) return { error: TOO_FAST };
+  const jobId = uuid.safeParse(str(form, "job_id"));
+  const bidId = uuid.safeParse(str(form, "bid_id"));
+  if (!jobId.success || !bidId.success) return { error: "Unknown bid." };
+  let raw: unknown;
+  try { raw = JSON.parse(str(form, "budget") ?? ""); } catch { return { error: "The lines could not be read. Try again." }; }
+  const parsed = budgetSchema.safeParse(raw);
+  if (!parsed.success) return { error: "The lines could not be read. Try again." };
+  const { sections, markup, discount, validUntil } = parsed.data;
+  const ctx = { action: "saveBudgetLines", user: profile.id, bid: bidId.data };
+
+  const [{ data: bid }, { data: current }] = await Promise.all([
+    supabase.from("bids").select("offer_valid_until").eq("id", bidId.data).eq("job_id", jobId.data).maybeSingle(),
+    supabase.from("bid_lines").select("*").eq("bid_id", bidId.data),
+  ]);
+  if (!bid) return { error: "Unknown bid." };
+  const now = (current ?? []) as BidLineRow[];
+  const read = [
+    // With detail lines, the section total is their sum.
+    ...sections.map((s) => ({ category: s.category as CostCategory, amount: s.detail.length ? Math.round(s.detail.reduce((a, d) => a + d.qty * d.rate, 0) * 100) / 100 : s.amount, detail: s.detail as BidSubLine[] | null })),
+    { category: "production_fee" as CostCategory, amount: markup, detail: null },
+  ].filter((s) => s.amount > 0);
+  const lines = [
+    ...read.map((s) => ({ category: s.category, amount_net: s.amount, detail: s.detail?.length ? s.detail : null, note: now.find((l) => l.category === s.category)?.note ?? null })),
+    ...now.filter((l) => l.line_status !== "quoted" && !read.some((s) => s.category === l.category)).map((l) => ({ category: l.category, amount_net: 0, detail: null, note: l.note, line_status: l.line_status })),
+  ];
+  if (!read.length) return { error: "There are no amounts in this budget." };
+
+  const { data: updated, error } = await supabase
+    .from("bids")
+    .update({ discount_net: discount || null, ...(validUntil && !bid.offer_valid_until ? { offer_valid_until: validUntil } : {}) })
+    .eq("id", bidId.data)
+    .select("id");
+  if (error) return { error: dbError(error.message, ctx) };
+  if (!updated?.length) return { error: "You don't have permission to change this bid." };
+  const del = await supabase.from("bid_lines").delete().eq("bid_id", bidId.data);
+  if (del.error) return { error: dbError(del.error.message, ctx) };
+  const ins = await supabase.from("bid_lines").insert(lines.map((l) => ({ ...l, bid_id: bidId.data, job_id: jobId.data })));
+  if (ins.error) {
+    // Put the old figures back rather than leave the bid empty.
+    if (now.length) await supabase.from("bid_lines").insert(now);
+    return { error: dbError(ins.error.message, ctx) };
+  }
+  revalidatePath(`/jobs/${jobId.data}`, "layout");
+  return { ok: "The budget's lines are in." };
 }
 
 export async function deleteBid(form: FormData): Promise<void> {

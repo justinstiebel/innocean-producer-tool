@@ -7,6 +7,7 @@
 
 import type { BidLineStatus, BidSubLine, CostCategory } from "@/lib/database.types";
 import { COST_CATEGORIES, DIRECT_CATEGORIES } from "@/lib/costs";
+import { sheetSection, subOf } from "@/lib/sheet";
 
 export type WhatIfBid = {
   id: string;
@@ -15,6 +16,9 @@ export type WhatIfBid = {
   city: string | null;
   days: number | null;
   discount: number;
+  dop?: string | null;
+  format?: string | null;
+  weatherDay?: number | null;
   // Set on bids from other jobs. They only fill in for a city figure this
   // job's bids don't have; they are never compared with them.
   past?: { job: string; year: string };
@@ -37,6 +41,7 @@ export type WhatIfLine = {
   key: string;
   category: CostCategory;
   label: string | null; // null: the whole section, no detail lines
+  sub: string | null; // its lettered row on the triple bid sheet
   shoot: boolean;
   before: number;
   after: number;
@@ -66,7 +71,7 @@ export type WhatIfColumn = {
 };
 
 // Sections that depend on where and how long the shoot is.
-const SHOOT_SECTIONS: CostCategory[] = ["crew", "equipment", "studio_location", "art_wardrobe", "travel"];
+const SHOOT_SECTIONS: CostCategory[] = ["crew", "equipment", "studio", "studio_location", "art_wardrobe", "travel"];
 
 // Crew lines that belong to the company, wherever it shoots.
 const STAYS_WITH_COMPANY = /^(director|dop|director of photography|production|(executive |line )?producer|regie|regisseur|kamera \(dop\)|produktion)( fee)?$/i;
@@ -99,14 +104,25 @@ export function companyOf(vendor: string): string {
 
 const sameCity = (a: string | null, b: string | null) => a != null && b != null && norm(a) === norm(b);
 
-type Cell = { category: CostCategory; label: string | null; qty: number; amount: number };
+type Cell = { category: CostCategory; label: string | null; sub: string | null; qty: number; amount: number };
 
-function cellsOf(bid: WhatIfBid): Cell[] {
+// Budgets read from a vendor's PDF have hundreds of lines, each worded the
+// vendor's own way. Then bids are matched by the sheet's lettered rows, which
+// every budget shares, instead of line by line.
+const fromPdf = (bids: WhatIfBid[]) => bids.some((b) => b.lines.some((l) => l.detail?.some((d) => d.code)));
+
+function byRow(category: CostCategory, d: BidSubLine): BidSubLine {
+  const sub = subOf(category, d);
+  const section = sheetSection(category);
+  return { ...d, ...(sub ? { sub } : {}), label: section?.subs.find((s) => s.key === sub)?.label ?? section?.label ?? d.label };
+}
+
+function cellsOf(bid: WhatIfBid, rowsOnly = false): Cell[] {
   const out: Cell[] = [];
   for (const c of COST_CATEGORIES) {
     const l = bid.lines.find((x) => x.category === c);
     if (!l || l.status !== "quoted") continue;
-    const detail = (l.detail ?? []).filter((d) => d.qty * d.rate !== 0);
+    const detail = (l.detail ?? []).filter((d) => d.qty * d.rate !== 0).map((d) => (rowsOnly ? byRow(c, d) : d));
     if (detail.length) {
       // Two lines with one name in a section count as one.
       const byName = new Map<string, Cell>();
@@ -116,10 +132,10 @@ function cellsOf(bid: WhatIfBid): Cell[] {
         if (prev) {
           prev.qty = 1;
           prev.amount += d.qty * d.rate;
-        } else byName.set(k, { category: c, label: d.label, qty: d.qty, amount: d.qty * d.rate });
+        } else byName.set(k, { category: c, label: d.label, sub: subOf(c, d), qty: d.qty, amount: d.qty * d.rate });
       }
       out.push(...byName.values());
-    } else if (l.amount) out.push({ category: c, label: null, qty: 1, amount: l.amount });
+    } else if (l.amount) out.push({ category: c, label: null, sub: null, qty: 1, amount: l.amount });
   }
   return out;
 }
@@ -184,8 +200,9 @@ export function citiesIn(bids: WhatIfBid[]): { city: string; from: string[] }[] 
 
 export function whatIfBids(allBids: WhatIfBid[], s: Scenario, pastBids: WhatIfBid[] = []): WhatIfColumn[] {
   const bids = allBids.filter((b) => cellsOf(b).length);
-  const priced = bids.map((bid) => ({ bid, cells: cellsOf(bid) }));
-  const pastPriced = pastBids.map((bid) => ({ bid, cells: cellsOf(bid) }));
+  const rowsOnly = fromPdf([...bids, ...pastBids]);
+  const priced = bids.map((bid) => ({ bid, cells: cellsOf(bid, rowsOnly) }));
+  const pastPriced = pastBids.map((bid) => ({ bid, cells: cellsOf(bid, rowsOnly) }));
   const companies = [...new Set(bids.map((b) => companyOf(b.vendor)))];
 
   return companies.map((company) => {
@@ -228,14 +245,14 @@ export function whatIfBids(allBids: WhatIfBid[], s: Scenario, pastBids: WhatIfBi
         assumed = true;
         if (how === "as_bid" || how === "quoted") how = "days";
       }
-      lines.push({ key, category: c.category, label: c.label, shoot, before: before.get(key) ?? 0, after: cents(after), how, from, assumed });
+      lines.push({ key, category: c.category, label: c.label, sub: c.sub, shoot, before: before.get(key) ?? 0, after: cents(after), how, from, assumed });
     }
     // Lines only in the main bid, when the company's own quote for the city replaces it.
     if (quoted) {
       for (const c of main.cells) {
         const key = lineKey(c.category, c.label);
         if (DIRECT_CATEGORIES.includes(c.category) && !lines.some((l) => l.key === key))
-          lines.push({ key, category: c.category, label: c.label, shoot: isShootCost(c.category, c.label, s.overrides), before: c.amount, after: 0, how: "quoted", from: [], assumed: false });
+          lines.push({ key, category: c.category, label: c.label, sub: c.sub, shoot: isShootCost(c.category, c.label, s.overrides), before: c.amount, after: 0, how: "quoted", from: [], assumed: false });
       }
     }
 
@@ -247,7 +264,7 @@ export function whatIfBids(allBids: WhatIfBid[], s: Scenario, pastBids: WhatIfBi
       for (const c of gaps) {
         const figures = others.filter((o) => has(o, c)).map((o) => o.cells.filter((x) => x.category === c).reduce((a, x) => a + x.amount, 0));
         const key = lineKey(c, null);
-        lines.push({ key, category: c, label: null, shoot: isShootCost(c, null, s.overrides), before: 0, after: cents(median(figures)), how: "filled", from: others.filter((o) => has(o, c)).map((o) => companyOf(o.bid.vendor)), assumed: true });
+        lines.push({ key, category: c, label: null, sub: null, shoot: isShootCost(c, null, s.overrides), before: 0, after: cents(median(figures)), how: "filled", from: others.filter((o) => has(o, c)).map((o) => companyOf(o.bid.vendor)), assumed: true });
       }
     }
 
@@ -258,7 +275,7 @@ export function whatIfBids(allBids: WhatIfBid[], s: Scenario, pastBids: WhatIfBi
       const key = lineKey(c.category, c.label);
       const after = directStart ? cents(c.amount * (directAfter / directStart)) : c.amount;
       const same = after === cents(c.amount);
-      lines.push({ key, category: c.category, label: c.label, shoot: false, before: before.get(key) ?? 0, after, how: same ? (quoted ? "quoted" : "as_bid") : "share", from: [], assumed: !same });
+      lines.push({ key, category: c.category, label: c.label, sub: c.sub, shoot: false, before: before.get(key) ?? 0, after, how: same ? (quoted ? "quoted" : "as_bid") : "share", from: [], assumed: !same });
     }
     lines.sort((a, b) => COST_CATEGORIES.indexOf(a.category) - COST_CATEGORIES.indexOf(b.category));
 

@@ -10,6 +10,7 @@ import { createClient } from "@supabase/supabase-js";
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";
 import assert from "node:assert/strict";
+import { fakeBudgetPdf } from "./fake-budget.mjs";
 
 const APP = process.env.APP_URL ?? "http://localhost:3000";
 const API = process.env.SUPABASE_URL ?? "http://127.0.0.1:54321";
@@ -342,7 +343,7 @@ let northUrl;
     if (ep) await p.fill('input[name="executive_producer"]', ep);
     if (file) await p.setInputFiles('input[name="bid_file"]', file);
     await p.click('button:has-text("Add bid")');
-    await p.waitForURL(/\/bids\/[0-9a-f-]{36}$/);
+    await p.waitForURL(/\/bids\/[0-9a-f-]{36}\?view=edit$/);
     return p.url();
   };
   const fillLines = async (lines) => {
@@ -366,8 +367,8 @@ let northUrl;
   assert.equal(await p.inputValue('input[name="line_crew"]'), "60000");
   ok("a bid's cost lines save and come back (German thousands read right)");
   await p.hover('.cost-line:has(input[name="line_post_production"])');
-  await p.click('button[aria-label="Break down Post-production into lines"]');
-  const subs = p.locator('.sub-lines[aria-label="Post-production lines"]');
+  await p.click('button[aria-label="Break down Postproduction into lines"]');
+  const subs = p.locator('.sub-lines[aria-label="Postproduction lines"]');
   await subs.locator('input[aria-label="Line"]').nth(0).fill("Edit");
   await subs.locator('input[aria-label="How many"]').nth(0).fill("2");
   await subs.locator('input[aria-label="Rate"]').nth(0).fill("10000");
@@ -378,7 +379,7 @@ let northUrl;
   await p.click('button[aria-label="Save bid"]');
   await p.waitForSelector("text=Bid saved.");
   await p.reload();
-  assert.equal(await p.locator('.sub-lines[aria-label="Post-production lines"] input[aria-label="Line"]').count(), 2);
+  assert.equal(await p.locator('.sub-lines[aria-label="Postproduction lines"] input[aria-label="Line"]').count(), 2);
   assert.equal(await p.inputValue('input[name="line_post_production"]'), "30000");
   ok("a cost section breaks down into detail lines that add up to its total");
   assert.equal(await p.inputValue('input[name="shoot_country"]'), "Spain");
@@ -394,12 +395,12 @@ let northUrl;
 
   await p.goto(`${jobUrl}/bids`);
   await p.waitForSelector(".bid-card >> text=EP Mia Ek");
-  await p.waitForSelector("table.compare");
+  await p.waitForSelector(".bs-table");
   // What to check sits on each bid, folded.
   for (const s of await p.locator(".bid-check > summary").all()) await s.click();
-  await p.waitForSelector("text=Crew: 50 % above the other bids");
-  await p.waitForSelector("text=Post-production: nothing listed");
-  await p.waitForSelector("text=Production fee is 26 % of direct costs.");
+  await p.waitForSelector("text=Salaries: 50 % above the other bids");
+  await p.waitForSelector("text=Postproduction: nothing listed");
+  await p.waitForSelector("text=Profit and markup is 26 % of direct costs.");
   // The bottom line is a small bidding sheet: quick-add a line, type, it saves as you go.
   await p.click('#agency-sheet button.chip:has-text("Travel to the shoot")');
   const travel = p.locator("#agency-sheet tr.sheet-row").last();
@@ -498,11 +499,11 @@ let northUrl;
   await p.selectOption('#bids select[name="kind"]', "follow_up");
   await p.selectOption('#bids select[name="follows_bid_id"]', { label: "North Films" });
   await p.click('button:has-text("Add bid")');
-  await p.waitForURL(/\/bids\/[0-9a-f-]{36}$/);
+  await p.waitForURL(/\/bids\/[0-9a-f-]{36}\?view=edit$/);
   await fillLines({ talent: "8000" });
   await p.goto(`${jobUrl}/bids`);
   await p.waitForSelector(".bid-row.follow-up >> text=Follow-up from North Films");
-  assert.equal(await p.locator("table.compare thead th").count(), 3);
+  assert.equal(await p.locator(".bs-table thead th").count(), 3);
   await p.waitForSelector("#bottom-line >> text=incl. €8,000 in follow-ups");
   await p.waitForSelector("#bottom-line >> text=€146,000");
   ok("a follow-up bid adds to the awarded bid and stays out of the comparison");
@@ -546,13 +547,70 @@ let northUrl;
   await p.waitForSelector(".option >> text=Recommended by production");
   await p.waitForSelector(".option >> text=€146,000");
   assert.equal(await p.locator("text=What to check").count(), 0);
-  await p.waitForSelector(".bid-sheet >> text=Additional costs, agency");
+  await p.waitForSelector(".bid-sheet >> text=Sum Additional Costs");
   await p.waitForSelector(".bid-sheet tr >> text=Agency producer travel");
-  await p.waitForSelector(".bid-sheet >> text=Production costs");
+  await p.waitForSelector(".bid-sheet >> text=18. Total Production Costs");
   await p.waitForSelector(".bid-sheet >> text=Approved:");
   await shot(p, "13-client-view");
   ok("client view shows each option's idea and cost as a triple bid sheet, without internal notes");
   await p.goto(jobUrl);
+}
+
+// A bid online: the vendor's budget PDF is read into its lines, shown as the
+// triple bid sheet, and stays one tap away as the original.
+{
+  const jobId = new URL(jobUrl).pathname.split("/")[2];
+  const { data: maker } = await admin.from("jobs").select("created_by").eq("id", jobId).single();
+  const { data: sj, error } = await admin.from("jobs").insert({ job_number: jobNumber.replace(/^KSKBPE/, "SHEET"), title: "Sheet film", currency: "EUR", created_by: maker.created_by }).select("id").single();
+  assert.ifError(error);
+  await admin.from("job_members").upsert({ job_id: sj.id, user_id: maker.created_by, role: "producer" }, { onConflict: "job_id,user_id" });
+  // An older bid, with Studio and Stock still under Location and Sundries.
+  const { data: old, error: oe } = await admin.from("bids").insert({ job_id: sj.id, vendor: "Older Films", shoot_city: "Lisbon", shoot_days: 4, status: "received", currency: "EUR" }).select("id").single();
+  assert.ifError(oe);
+  await admin.from("bid_lines").insert([
+    { bid_id: old.id, job_id: sj.id, category: "crew", amount_net: 90000, detail: [{ label: "Director", qty: 1, rate: 60000 }, { label: "Camera crew", qty: 1, rate: 30000 }] },
+    { bid_id: old.id, job_id: sj.id, category: "studio_location", amount_net: 9000, detail: [{ label: "Studio: Studio", qty: 1, rate: 4000 }, { label: "Location: Location", qty: 1, rate: 5000 }] },
+    { bid_id: old.id, job_id: sj.id, category: "other", amount_net: 3000, detail: [{ label: "Stock, processing, drives", qty: 1, rate: 1000 }, { label: "Sundries", qty: 1, rate: 2000 }] },
+  ]);
+  const { pdf, total } = await fakeBudgetPdf(browser, { company: "Budget Films", title: "Sheet film" });
+  const totalText = `€${total.toLocaleString("en-GB")}`;
+
+  await p.goto(`${APP}/jobs/${sj.id}/bids`);
+  await p.click("#add-bid > summary");
+  await p.fill('input[name="vendor"]', "Budget Films");
+  await p.setInputFiles('input[name="bid_file"]', { name: "Budget Films V1.pdf", mimeType: "application/pdf", buffer: pdf });
+  await p.click('button:has-text("Add bid")');
+  await p.waitForURL(/\?view=edit$/);
+  await p.click("text=Read the lines from the PDF");
+  await p.waitForSelector(`.read-budget >> text=${totalText}`);
+  await p.click("text=Use these lines");
+  await p.waitForSelector("text=The budget's lines are in.");
+  await p.click('.bid-views a:text-is("Bid")');
+  await p.waitForSelector(`#sheet .wi-tile >> text=${totalText}`);
+  await p.click('.bs-toggle:has-text("d) Camera Crew")');
+  await p.waitForSelector(".bs-lines li:has-text('Focus Puller') >> text=5 × €560");
+  await shot(p, "21-bid-online");
+  await p.click('.bid-views a:has-text("Vendor")');
+  await p.waitForSelector(".pdf-page canvas");
+  await p.waitForSelector("text=14 pages");
+  await shot(p, "21b-vendor-pdf");
+  ok("a vendor's budget PDF is read into the bid line by line, and opens online");
+
+  await p.click(".bid-views .bid-compare");
+  await p.waitForURL(/\/bids#compare$/);
+  const cells = async (label) => (await p.locator(`.bs-table tr:has(> th:has-text("${label}"))`).first().locator("td.bs-s").allTextContents()).map((t) => t.replace(/k?$/, ""));
+  const numbered = (await p.locator(".bs-costs > tr > th").allTextContents()).map((t) => Number(/^\s*(\d+)\. /.exec(t)?.[1])).filter(Boolean);
+  assert.deepEqual(numbered, Array.from({ length: 18 }, (_, i) => i + 1));
+  assert.match((await cells("6. Studio Costs"))[0], /4,000/);
+  assert.match((await cells("8. Hard Drives"))[0], /1,000/);
+  assert.match((await cells("12. Sundries"))[0], /2,000/);
+  await p.click('.bs-toggle:has-text("a) Director")');
+  await p.waitForSelector(".bs-lines >> text=4 × €18,000");
+  await p.click('.bs-tools button:text-is("18 rows")');
+  assert.equal(await p.locator(".bs-row").count(), 0);
+  await p.click('.bs-tools button:text-is("Every line")');
+  await shot(p, "21c-side-by-side");
+  ok("bids stand side by side in the 18 rows of the triple bid sheet, down to every line");
 }
 
 // What if: a page to play on. It moves bids between cities and dates in the
@@ -605,7 +663,7 @@ let northUrl;
   await p.click('button.wi-pick:text-is("2")');
   await p.waitForSelector('.wi-bar:has-text("Bright Films") >> text=€8,800 assumed');
   await p.click('button.wi-pick:has-text("Per hour")');
-  await p.click('button.wi-section:has-text("Crew")');
+  await p.click('.bs-toggle:has-text("3. Salaries")');
   await shot(p, "20-what-if-bids");
   ok("what if: every bid moves to one city at that city's figures, per hour, with assumptions marked");
 
@@ -871,7 +929,7 @@ ok("account person sees no assistant and cannot ask it");
 
 {
   await a.goto(`${jobUrl}/bids`);
-  await a.waitForSelector("table.compare");
+  await a.waitForSelector(".bs-table");
   assert.equal(await a.locator('button:has-text("Add bid")').count(), 0);
   await a.goto(`${jobUrl}/briefs`);
   assert.equal(await a.locator('section#production_brief textarea').count(), 0);

@@ -28,6 +28,9 @@ export type CostCategory =
   | "talent"
   | "equipment"
   | "studio_location"
+  | "studio"
+  | "stock"
+  | "animation"
   | "art_wardrobe"
   | "travel"
   | "post_production"
@@ -132,6 +135,10 @@ export type BidRow = {
   shoot_city: string | null;
   shoot_country: string | null;
   shoot_days: number | null;
+  shoot_dates: string | null;
+  shoot_format: string | null;
+  dop: string | null;
+  second_year_net: number | null;
   offer_valid_until: string | null;
   discount_net: number | null;
   weather_day_net: number | null;
@@ -164,7 +171,9 @@ export type BidLineRow = {
 };
 
 // One detail line inside a cost section (SCoPE style): what, how many, rate.
-export type BidSubLine = { label: string; qty: number; rate: number };
+// sub is the lettered row on the triple bid sheet (a, b, c); code is the
+// line's number in the vendor's own budget (3.401), when it was read from it.
+export type BidSubLine = { label: string; qty: number; rate: number; sub?: string; code?: string };
 
 export type BidLineStatus = "quoted" | "excluded" | "separate";
 
@@ -388,7 +397,7 @@ export type Database = {
       bids: Table<
         BidRow,
         Partial<Omit<BidRow, "job_id" | "vendor">> & { job_id: string; vendor: string },
-        Partial<Pick<BidRow, "vendor" | "director" | "executive_producer" | "status" | "currency" | "received_on" | "notes" | "file_id" | "kind" | "follows_bid_id" | "nda_signed_on" | "shoot_city" | "shoot_country" | "shoot_days" | "offer_valid_until" | "discount_net" | "weather_day_net" | "payment_terms" | "exclusions" | "nda_sent_on" | "nda_address" | "nda_place" | "nda_signatory" | "nda_signatory_title">>
+        Partial<Pick<BidRow, "vendor" | "director" | "executive_producer" | "status" | "currency" | "received_on" | "notes" | "file_id" | "kind" | "follows_bid_id" | "nda_signed_on" | "shoot_city" | "shoot_country" | "shoot_days" | "shoot_dates" | "shoot_format" | "dop" | "second_year_net" | "offer_valid_until" | "discount_net" | "weather_day_net" | "payment_terms" | "exclusions" | "nda_sent_on" | "nda_address" | "nda_place" | "nda_signatory" | "nda_signatory_title">>
       >;
       bid_lines: Table<
         BidLineRow,

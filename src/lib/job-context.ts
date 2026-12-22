@@ -2,6 +2,7 @@ import { CONTENT_LABELS, LEAD_STATUS_LABELS, VENDOR_STATUS_LABELS, type JobVendo
 import "server-only";
 import type { createClient } from "@/lib/supabase/server";
 import { BRIEF_KIND_LABELS, COST_CATEGORY_LABELS } from "@/lib/costs";
+import { sheetCell, sheetSection, splitSections } from "@/lib/sheet";
 import { STATUS_LABELS, ROLE_LABELS, formatMoney, personName } from "@/lib/domain";
 import { BUYOUT_KIND_LABELS, mediaText, todayIso } from "@/lib/buyouts";
 import { formatWhen, localDay } from "@/lib/timings";
@@ -136,12 +137,12 @@ export async function loadJobContext(supabase: Client, jobId: string, canSeeCost
 
   if (canSeeCosts) {
     const bidText = allBids.map((b) => {
-      const ls = lineRows.filter((l) => l.bid_id === b.id);
+      const ls = splitSections(lineRows.filter((l) => l.bid_id === b.id));
       const parent = b.follows_bid_id ? allBids.find((x) => x.id === b.follows_bid_id)?.vendor : null;
       return [
         `### ${b.kind === "follow_up" ? `Follow-up bid from ${b.vendor} (adds to ${parent ?? "main bid"})` : `Bid from ${b.vendor}`}: ${b.status}`,
         [(b.shoot_city || b.shoot_country) && `shoots in ${[b.shoot_city, b.shoot_country].filter(Boolean).join(", ")}`, b.shoot_days != null && `${Number(b.shoot_days)} shoot days`, b.director && `Director ${b.director}`, b.executive_producer && `EP ${b.executive_producer}`, b.received_on && `received ${b.received_on}`, b.file_id ? "bid document uploaded" : "no bid document", b.kind === "follow_up" ? null : b.nda_signed_on ? `NDA signed ${b.nda_signed_on}` : "NDA NOT signed"].filter(Boolean).join(", "),
-        ls.length ? ls.map((l) => `- ${COST_CATEGORY_LABELS[l.category]}: ${l.line_status === "excluded" ? "EXCLUDED by the vendor" : l.line_status === "separate" ? "QUOTED SEPARATELY, not in this total" : `${money(Number(l.amount_net))}${countText(l, (n) => money(n))}`}${l.note ? ` (${l.note})` : ""}${l.detail?.length ? `\n${l.detail.map((d) => `    · ${d.label}: ${d.qty} × ${money(d.rate)}`).join("\n")}` : ""}`).join("\n") : "- no figures entered",
+        ls.length ? ls.map((l) => `- ${COST_CATEGORY_LABELS[l.category]}: ${l.line_status === "excluded" ? "EXCLUDED by the vendor" : l.line_status === "separate" ? "QUOTED SEPARATELY, not in this total" : `${money(Number(l.amount_net))}${countText(l, (n) => money(n))}`}${l.note ? ` (${l.note})` : ""}${detailText(l, (n) => money(n))}`).join("\n") : "- no figures entered",
         [b.offer_valid_until && `offer valid until ${b.offer_valid_until}`, b.discount_net != null && `discount ${money(Number(b.discount_net))}`, b.weather_day_net != null ? `weather day ${money(Number(b.weather_day_net))}` : "weather day not quoted", b.payment_terms && `payment: ${cut(b.payment_terms, 300)}`].filter(Boolean).join(", "),
         b.exclusions ? `Not included: ${cut(b.exclusions, 800)}` : null,
         b.notes ? `Notes: ${cut(b.notes, 1500)}` : null,
@@ -219,6 +220,17 @@ ${text.join("\n")}`,
 
 export function checksFor(ctx: JobContext) {
   return ruleChecks(ctx.rules);
+}
+
+// The lines inside a section. A budget read from a PDF has hundreds, so there
+// only the sheet's lettered rows are given.
+function detailText(l: BidLineRow, fmt: (n: number) => string): string {
+  if (!l.detail?.length) return "";
+  if (l.detail.length <= 12) return `\n${l.detail.map((d) => `    · ${d.label}: ${d.qty} × ${fmt(d.rate)}`).join("\n")}`;
+  const cell = sheetCell(l);
+  const rows = (sheetSection(l.category)?.subs ?? []).filter((r) => cell.subs[r.key]);
+  if (rows.length) return `\n${rows.map((r) => `    · ${r.label}: ${fmt(cell.subs[r.key])}`).join("\n")}`;
+  return `\n    · ${l.detail.length} lines in the vendor's budget`;
 }
 
 // "12 days at 1.000 €" for a counted line; nothing for a flat one.
