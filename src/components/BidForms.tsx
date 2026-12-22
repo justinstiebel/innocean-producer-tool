@@ -7,7 +7,7 @@ import type { FormState } from "@/lib/action-helpers";
 import { BID_STATUSES, BID_STATUS_LABELS, COST_CATEGORIES, COST_CATEGORY_LABELS, ON_TOP } from "@/lib/costs";
 import { MAX_FILE_BYTES, formatBytes, formatMoney, parseAmount } from "@/lib/domain";
 import { uploadJobFile } from "@/lib/upload-client";
-import type { BidRow, CostCategory } from "@/lib/database.types";
+import type { BidLineUnit, BidRow, CostCategory } from "@/lib/database.types";
 import { PrimaryButton } from "./PrimaryButton";
 
 type FileOption = { id: string; name: string };
@@ -118,7 +118,15 @@ export function NewBidForm({ jobId, currency, mainBids = [] }: { jobId: string; 
   );
 }
 
-type Line = { amount: number; note: string | null };
+type Line = { amount: number; note: string | null; unit?: BidLineUnit; quantity?: number | null };
+
+const UNIT_OPTIONS: { value: BidLineUnit; label: string }[] = [
+  { value: "flat", label: "flat" },
+  { value: "day", label: "days" },
+  { value: "week", label: "weeks" },
+  { value: "hour", label: "hours" },
+  { value: "item", label: "items" },
+];
 
 export function BidEditForm({
   bid,
@@ -188,6 +196,16 @@ export function BidEditForm({
           </label>
         </div>
         <div className="row" style={{ alignItems: "flex-end" }}>
+          <label style={{ flex: "2 1 200px" }}>
+            Shoot country
+            <input name="shoot_country" maxLength={60} placeholder="e.g. Spain" defaultValue={v("shoot_country", bid.shoot_country ?? "")} />
+          </label>
+          <label style={{ flex: "1 1 120px" }}>
+            Shoot days
+            <input name="shoot_days" inputMode="decimal" placeholder="0" defaultValue={v("shoot_days", bid.shoot_days != null ? String(bid.shoot_days) : "")} />
+          </label>
+        </div>
+        <div className="row" style={{ alignItems: "flex-end" }}>
           {!readOnly && (
             <label style={{ flex: "2 1 240px" }}>
               {files.length ? "Upload a new bid file" : "Bid file"}
@@ -210,7 +228,7 @@ export function BidEditForm({
         <div className="stack-sm">
           <h3 className="small" style={{ margin: 0 }}>Costs, net</h3>
           <p className="faint small" style={{ margin: 0 }}>
-            One figure per line as the vendor quotes it. Leave a line empty if the bid doesn’t include it.
+            The line total as quoted. Add how it’s counted (days, items) so later jobs compare like for like.
           </p>
           <div className="cost-grid">
             {COST_CATEGORIES.map((c) => (
@@ -227,6 +245,20 @@ export function BidEditForm({
                   onChange={(e) => setAmounts((a) => ({ ...a, [c]: e.target.value }))}
                   aria-label={`${COST_CATEGORY_LABELS[c]} amount`}
                 />
+                <span className="cost-count">
+                  <input
+                    name={`qty_${c}`}
+                    inputMode="decimal"
+                    placeholder="×"
+                    defaultValue={v(`qty_${c}`, lines[c]?.quantity != null ? String(lines[c]!.quantity) : "")}
+                    aria-label={`${COST_CATEGORY_LABELS[c]} how many`}
+                  />
+                  <select name={`unit_${c}`} defaultValue={v(`unit_${c}`, lines[c]?.unit ?? "flat")} aria-label={`${COST_CATEGORY_LABELS[c]} counted in`}>
+                    {UNIT_OPTIONS.map((u) => (
+                      <option key={u.value} value={u.value}>{u.label}</option>
+                    ))}
+                  </select>
+                </span>
                 <input
                   className="note"
                   name={`note_${c}`}
@@ -241,10 +273,12 @@ export function BidEditForm({
               <span>Direct costs</span>
               <span className="money">{formatMoney(Math.round(direct * 100) / 100, bid.currency)}</span>
               <span />
+              <span />
             </div>
             <div className="cost-line total" style={{ borderTop: 0, paddingTop: 0 }}>
               <span>Total with fee and contingency</span>
               <span className="money">{formatMoney(Math.round(total * 100) / 100, bid.currency)}</span>
+              <span />
               <span />
             </div>
           </div>

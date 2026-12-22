@@ -9,7 +9,7 @@ import { runBuyoutScan } from "@/lib/buyout-scan-run";
 import { parseAmount } from "@/lib/domain";
 import { BID_STATUSES, BRIEF_KINDS, COST_CATEGORIES } from "@/lib/costs";
 import { TOO_FAST, dbError, signedInWriter, typed, uuid, type FormState } from "@/lib/action-helpers";
-import type { BidStatus, BriefKind, CostCategory } from "@/lib/database.types";
+import type { BidLineUnit, BidStatus, BriefKind, CostCategory } from "@/lib/database.types";
 
 // Briefs, bids and agency costs. The database decides who may do what;
 // these actions check the shape of what was sent.
@@ -93,6 +93,12 @@ const bidSchema = z.object({
   file_id: optionalId,
   kind: z.enum(["main", "follow_up"]).default("main"),
   follows_bid_id: optionalId,
+  shoot_country: optional(60),
+  shoot_days: z
+    .string()
+    .optional()
+    .transform((s) => (s ? Number(s.replace(",", ".")) : null))
+    .refine((n) => n === null || (Number.isFinite(n) && n >= 0 && n <= 365), "Shoot days: a number from 0 to 365."),
 }).refine((b) => b.kind === "main" || b.follows_bid_id, { message: "Pick the bid this one follows up.", path: ["follows_bid_id"] })
   .transform((b) => ({ ...b, follows_bid_id: b.kind === "main" ? null : b.follows_bid_id }));
 
@@ -117,17 +123,29 @@ function readBid(form: FormData) {
     file_id: str(form, "file_id"),
     kind: str(form, "kind") || undefined,
     follows_bid_id: str(form, "follows_bid_id"),
+    shoot_country: str(form, "shoot_country"),
+    shoot_days: str(form, "shoot_days"),
   });
 }
 
-// One amount per cost category, as typed in the cost grid.
-function readLines(form: FormData): { lines: { category: CostCategory; amount_net: number; note: string | null }[]; error?: string } {
-  const lines: { category: CostCategory; amount_net: number; note: string | null }[] = [];
+// One amount per cost category, as typed in the cost grid, with how the
+// vendor counts it (flat, per day, week, hour or item) and how many.
+type ReadLine = { category: CostCategory; amount_net: number; note: string | null; unit: BidLineUnit; quantity: number | null };
+const BID_LINE_UNITS: BidLineUnit[] = ["flat", "day", "week", "hour", "item"];
+function readLines(form: FormData): { lines: ReadLine[]; error?: string } {
+  const lines: ReadLine[] = [];
   for (const category of COST_CATEGORIES) {
     const { value, error } = money(str(form, `line_${category}`), category.replace(/_/g, " "));
     if (error) return { lines: [], error };
     const note = (str(form, `note_${category}`) ?? "").trim().slice(0, 300) || null;
-    if (value != null) lines.push({ category, amount_net: value, note });
+    const rawUnit = str(form, `unit_${category}`) as BidLineUnit | undefined;
+    const unit = rawUnit && BID_LINE_UNITS.includes(rawUnit) ? rawUnit : "flat";
+    const rawQty = (str(form, `qty_${category}`) ?? "").trim().replace(",", ".");
+    const qty = rawQty ? Number(rawQty) : null;
+    if (qty != null && !(Number.isFinite(qty) && qty > 0 && qty < 100000)) {
+      return { lines: [], error: `How many for ${category.replace(/_/g, " ")}: a number above 0.` };
+    }
+    if (value != null) lines.push({ category, amount_net: value, note, unit, quantity: unit === "flat" ? null : qty });
   }
   return { lines };
 }

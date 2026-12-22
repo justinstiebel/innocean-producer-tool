@@ -123,6 +123,8 @@ export type BidRow = {
   director: string | null;
   executive_producer: string | null;
   nda_signed_on: string | null;
+  shoot_country: string | null;
+  shoot_days: number | null;
   status: BidStatus;
   currency: string;
   received_on: string | null;
@@ -143,7 +145,11 @@ export type BidLineRow = {
   category: CostCategory;
   amount_net: number;
   note: string | null;
+  unit: BidLineUnit;
+  quantity: number | null;
 };
+
+export type BidLineUnit = "flat" | "day" | "week" | "hour" | "item";
 
 export type TimingKind = "meeting" | "deadline" | "shoot" | "delivery" | "review" | "other";
 
@@ -363,12 +369,12 @@ export type Database = {
       bids: Table<
         BidRow,
         Partial<Omit<BidRow, "job_id" | "vendor">> & { job_id: string; vendor: string },
-        Partial<Pick<BidRow, "vendor" | "director" | "executive_producer" | "status" | "currency" | "received_on" | "notes" | "file_id" | "kind" | "follows_bid_id" | "nda_signed_on">>
+        Partial<Pick<BidRow, "vendor" | "director" | "executive_producer" | "status" | "currency" | "received_on" | "notes" | "file_id" | "kind" | "follows_bid_id" | "nda_signed_on" | "shoot_country" | "shoot_days">>
       >;
       bid_lines: Table<
         BidLineRow,
-        { bid_id: string; job_id: string; category: CostCategory; amount_net: number; note?: string | null },
-        { amount_net?: number; note?: string | null }
+        { bid_id: string; job_id: string; category: CostCategory; amount_net: number; note?: string | null; unit?: BidLineUnit; quantity?: number | null },
+        { amount_net?: number; note?: string | null; unit?: BidLineUnit; quantity?: number | null }
       >;
       agency_costs: Table<
         AgencyCostRow,

@@ -340,10 +340,18 @@ let northUrl;
   const north = await addBid("North Films", "Ida Nord", "Mia Ek", { name: "North bid.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% bid\n") });
   assert.equal(await p.inputValue('input[name="executive_producer"]'), "Mia Ek");
   assert.equal(await p.locator('select[name="file_id"] option:checked').textContent(), "North bid.pdf");
+  await p.fill('input[name="shoot_country"]', "Spain");
+  await p.fill('input[name="shoot_days"]', "2");
+  await p.fill('input[name="qty_crew"]', "2");
+  await p.selectOption('select[name="unit_crew"]', "day");
   await fillLines({ crew: "60.000", equipment: "25000", post_production: "30000", production_fee: "14000", contingency: "5000" });
   await p.reload();
   assert.equal(await p.inputValue('input[name="line_crew"]'), "60000");
   ok("a bid's cost lines save and come back (German thousands read right)");
+  assert.equal(await p.inputValue('input[name="shoot_country"]'), "Spain");
+  assert.equal(await p.inputValue('input[name="qty_crew"]'), "2");
+  assert.equal(await p.inputValue('select[name="unit_crew"]'), "day");
+  ok("a bid records its shoot country, shoot days and how each line is counted");
 
   await addBid("Polar Pictures", "Lars Pol");
   await fillLines({ crew: "90000", equipment: "26000", production_fee: "30000" });
