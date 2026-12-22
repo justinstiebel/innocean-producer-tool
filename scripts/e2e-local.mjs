@@ -450,6 +450,36 @@ let northUrl;
   assert.equal(await p.inputValue('section#nda input[name="nda_signatory"]'), "Lea Polar");
   await p.goto(`${jobUrl}/bids`);
   ok("a bid's NDA keeps the vendor's four details and is marked as sent");
+
+  // Vendors: told to the chat, confirmed on a card, shown by kind of content.
+  await p.goto(`${jobUrl}/vendors`);
+  await p.waitForSelector("h1 >> text=Vendors");
+  await p.waitForSelector("text=No vendors yet");
+  await p.fill(".chatbar textarea", "Invite Polar Pictures for the stills, photographer Ines Licht, ines@polar.example");
+  await p.keyboard.press("Enter");
+  await p.waitForSelector(".chatbar .scard >> text=Vendor");
+  await p.click('.chatbar button:has-text("Save vendor")');
+  await p.waitForSelector(".chatbar .scard.is-done");
+  await p.click('.chatbar button[aria-label="Minimise the chat"]');
+  await p.reload();
+  await p.waitForSelector("section#vendors-photo >> text=Polar Pictures");
+  await p.waitForSelector("section#vendors-photo >> text=Ines Licht");
+  await p.waitForSelector("section#vendors-photo >> text=Invited to pitch");
+  await p.waitForSelector("section#vendors-photo a[href='mailto:ines@polar.example']");
+  // And by hand: a film company with its director, accepted.
+  await p.click('summary:has-text("Add a vendor yourself")');
+  const add = p.locator("#add-vendor");
+  await add.locator('input[name="company"]').fill("North Films");
+  await add.locator('select[name="status"]').selectOption("accepted");
+  await add.locator('button:has-text("Add a director")').click();
+  await add.locator('input[aria-label="Lead name"]').fill("Ida Nord");
+  await add.locator('select[aria-label="Lead status"]').selectOption("accepted");
+  await add.locator('button[aria-label="Add vendor"]').click();
+  await p.waitForSelector("section#vendors-film >> text=Ida Nord");
+  await p.waitForSelector("section#vendors-film .lead-accepted >> text=Ida Nord");
+  await shot(p, "11b-vendors");
+  ok("vendors: told to the chat or added by hand, with contacts and creative leads by kind of content");
+  await p.goto(`${jobUrl}/bids`);
   await shot(p, "11-bids");
   ok("awarding a bid makes it the bottom line");
 

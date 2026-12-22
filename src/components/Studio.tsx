@@ -1,5 +1,7 @@
 "use client";
 
+import { upsertVendor } from "@/app/jobs/vendor-actions";
+import { CONTENT_LABELS, CONTENT_TYPES, VENDOR_STATUSES, VENDOR_STATUS_LABELS, type ContentType } from "@/lib/vendors";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -247,6 +249,8 @@ function StudioCard(props: CardProps) {
       return <PersonCard {...props} input={card.input} />;
     case "add_freelancer":
       return <FreelancerCard {...props} input={card.input} />;
+    case "add_vendor":
+      return <VendorCard {...props} input={card.input} />;
     default:
       return null;
   }
@@ -500,6 +504,62 @@ function FactsCard({ input }: { input: CardInput<"show_facts"> }) {
 
 function initials(name: string) {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
+}
+
+function VendorCard({ input, state, jobId, onSettle }: CardProps & { input: CardInput<"add_vendor"> }) {
+  const [v, setV] = useState({
+    company: input.company,
+    content_type: input.content_type as ContentType,
+    status: input.status ?? "",
+    contact_name: input.contact_name ?? "",
+    contact_email: input.contact_email ?? "",
+  });
+  const [leads, setLeads] = useState(input.leads);
+  const { pending, error, run } = useAction();
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(
+          () =>
+            upsertVendor(jobId, {
+              company: v.company,
+              content_type: v.content_type,
+              status: v.status || undefined,
+              contact_name: v.contact_name || undefined,
+              contact_email: v.contact_email || undefined,
+              leads: leads.filter((l) => l.name.trim()),
+            }),
+          () => onSettle("done"),
+        );
+      }}
+    >
+      <Shell kind="Vendor" state={state} why={input.why} action="Save vendor" onSkip={() => onSettle("skipped")} error={error} pending={pending}>
+        <div className="scard-fields">
+          <div className="scard-row">
+            <input aria-label="Company" value={v.company} onChange={(e) => setV({ ...v, company: e.target.value })} maxLength={120} />
+            <select aria-label="For" value={v.content_type} onChange={(e) => setV({ ...v, content_type: e.target.value as ContentType })}>
+              {CONTENT_TYPES.map((c) => <option key={c} value={c}>{CONTENT_LABELS[c]}</option>)}
+            </select>
+          </div>
+          <select aria-label="Status" value={v.status} onChange={(e) => setV({ ...v, status: e.target.value })}>
+            <option value="">Keep the status</option>
+            {VENDOR_STATUSES.map((s) => <option key={s} value={s}>{VENDOR_STATUS_LABELS[s]}</option>)}
+          </select>
+          <div className="scard-row">
+            <input aria-label="Contact" placeholder="Contact" value={v.contact_name} onChange={(e) => setV({ ...v, contact_name: e.target.value })} maxLength={120} />
+            <input aria-label="Contact email" type="email" placeholder="Email" value={v.contact_email} onChange={(e) => setV({ ...v, contact_email: e.target.value })} maxLength={254} />
+          </div>
+          {leads.map((l, i) => (
+            <div key={i} className="scard-row">
+              <input aria-label="Lead role" value={l.role} onChange={(e) => setLeads(leads.map((x, j) => (j === i ? { ...x, role: e.target.value } : x)))} maxLength={60} />
+              <input aria-label="Lead name" value={l.name} onChange={(e) => setLeads(leads.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} maxLength={120} />
+            </div>
+          ))}
+        </div>
+      </Shell>
+    </form>
+  );
 }
 
 function PersonCard({ input, state, onSettle }: CardProps & { input: CardInput<"add_person"> }) {

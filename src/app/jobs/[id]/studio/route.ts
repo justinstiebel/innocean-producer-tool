@@ -41,6 +41,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   if (aiFake()) {
     const ask = turns[turns.length - 1].content.slice(0, 80);
+    if (/\binvite\b/i.test(ask)) {
+      const email = turns[turns.length - 1].content.match(/[\w.+-]+@[\w-]+\.[\w.]+/)?.[0];
+      return fakeStudioResponse([
+        { type: "text", text: "Here is the vendor, ready for the Vendors tab." },
+        { type: "card", card: parseCard("fake-vendor", "add_vendor", { company: "Polar Pictures", content_type: "photo", status: "invited", contact_email: email, leads: [{ name: "Ines Licht", role: "Photographer" }], why: "Test card" })! },
+        { type: "card", card: parseCard("fake-replies", "suggest_replies", { options: ["Draft the invitation", "Who else could pitch?"] })! },
+      ]);
+    }
     return fakeStudioResponse([
       { type: "text", text: `Test answer about ${ctx.job.title}: ${ask}` },
       { type: "card", card: parseCard("fake-facts", "show_facts", { facts: [{ label: "Bids in", value: "2 of 3", tone: "warn" }, { label: "Next date", value: "in 4 days" }] })! },

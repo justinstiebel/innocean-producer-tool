@@ -1,3 +1,4 @@
+import { CONTENT_LABELS, LEAD_STATUS_LABELS, VENDOR_STATUS_LABELS, type JobVendorRow } from "./vendors";
 import "server-only";
 import type { createClient } from "@/lib/supabase/server";
 import { BRIEF_KIND_LABELS, COST_CATEGORY_LABELS } from "@/lib/costs";
@@ -46,7 +47,7 @@ export async function loadJobContext(supabase: Client, jobId: string, canSeeCost
   const job = jobData as JobRow;
   const nothing = Promise.resolve({ data: [] as unknown[] });
 
-  const [members, briefs, bids, lines, costs, treatments, timings, buyouts, proposals, audit] = await Promise.all([
+  const [members, briefs, bids, lines, costs, treatments, timings, buyouts, proposals, audit, vendors] = await Promise.all([
     supabase.from("job_members").select("*").eq("job_id", jobId),
     supabase.from("briefs").select("*").eq("job_id", jobId).order("version", { ascending: false }),
     canSeeCosts ? supabase.from("bids").select("*").eq("job_id", jobId).order("created_at") : nothing,
@@ -57,7 +58,9 @@ export async function loadJobContext(supabase: Client, jobId: string, canSeeCost
     canSeeCosts ? supabase.from("buyouts").select("*").eq("job_id", jobId) : nothing,
     canSeeCosts ? supabase.from("buyout_proposals").select("*").eq("job_id", jobId).eq("status", "proposed") : nothing,
     supabase.from("audit_log").select("*").eq("job_id", jobId).order("created_at", { ascending: false }).limit(20),
+    supabase.from("job_vendors").select("*").eq("job_id", jobId).order("created_at"),
   ]);
+  const vendorRows = (vendors.data ?? []) as JobVendorRow[];
 
   const memberRows = (members.data ?? []) as JobMemberRow[];
   const { data: profData } = memberRows.length
@@ -110,6 +113,14 @@ export async function loadJobContext(supabase: Client, jobId: string, canSeeCost
       .join("\n"),
   );
   out.push(`## Team\n${memberRows.map((m) => `- ${people.get(m.user_id) ?? "Someone"}: ${ROLE_LABELS[m.role]}`).join("\n") || "- nobody yet"}`);
+
+  out.push(
+    `## Vendors (who pitches, and the creative leads they put forward)\n${
+      vendorRows
+        .map((v) => `- ${v.company} (${CONTENT_LABELS[v.content_type]}): ${VENDOR_STATUS_LABELS[v.status]}${v.contact_name || v.contact_email ? `; contact ${[v.contact_name, v.contact_email].filter(Boolean).join(", ")}` : ""}${v.leads.length ? `; leads: ${v.leads.map((l) => `${l.role} ${l.name}${l.status !== "proposed" ? ` (${LEAD_STATUS_LABELS[l.status]})` : ""}`).join(", ")}` : ""}`)
+        .join("\n") || "- none recorded yet"
+    }`,
+  );
 
   for (const kind of ["creative_brief", "production_brief", "client_brief"] as const) {
     const b = latestBrief(kind);

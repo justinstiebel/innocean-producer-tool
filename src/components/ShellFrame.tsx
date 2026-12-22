@@ -20,7 +20,7 @@ import {
   Users,
   X,
   Gauge,
- TrendingUp } from "lucide-react";
+ TrendingUp, Handshake } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { CommandMenu, type MenuJob } from "./CommandMenu";
 import { ChatBar, type ChatSetup } from "./ChatBar";
@@ -32,6 +32,7 @@ type NavItem = { href: string; label: string; icon: LucideIcon; exact?: boolean 
 const SECTION_LABELS: Record<string, string> = {
   team: "Team",
   briefs: "Briefs",
+  vendors: "Vendors",
   treatments: "Treatments",
   bids: "Bids",
   timings: "Timings",
@@ -106,6 +107,7 @@ export function ShellFrame({
         { href: `/jobs/${jobId}`, label: "Overview", icon: LayoutDashboard, exact: true },
         { href: `/jobs/${jobId}/team`, label: "Team", icon: Users, exact: true },
         { href: `/jobs/${jobId}/briefs`, label: "Briefs", icon: ClipboardList, exact: true },
+        { href: `/jobs/${jobId}/vendors`, label: "Vendors", icon: Handshake, exact: true },
         { href: `/jobs/${jobId}/treatments`, label: "Treatments", icon: Clapperboard, exact: true },
         { href: `/jobs/${jobId}/bids`, label: "Bids", icon: ReceiptText, exact: true },
         { href: `/jobs/${jobId}/timings`, label: "Timings", icon: CalendarDays, exact: true },
