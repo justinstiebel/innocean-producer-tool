@@ -9,7 +9,7 @@ import { runBuyoutScan } from "@/lib/buyout-scan-run";
 import { parseAmount } from "@/lib/domain";
 import { BID_STATUSES, BRIEF_KINDS, COST_CATEGORIES } from "@/lib/costs";
 import { TOO_FAST, dbError, signedInWriter, typed, uuid, type FormState } from "@/lib/action-helpers";
-import type { BidLineStatus, BidLineUnit, BidStatus, BriefKind, CostCategory } from "@/lib/database.types";
+import type { BidLineStatus, BidLineUnit, BidStatus, BidSubLine, BriefKind, CostCategory } from "@/lib/database.types";
 
 // Briefs, bids and agency costs. The database decides who may do what;
 // these actions check the shape of what was sent.
@@ -152,7 +152,20 @@ function readBid(form: FormData) {
 
 // One amount per cost category, as typed in the cost grid, with how the
 // vendor counts it (flat, per day, week, hour or item) and how many.
-type ReadLine = { category: CostCategory; amount_net: number; note: string | null; unit: BidLineUnit; quantity: number | null; line_status: BidLineStatus };
+type ReadLine = { category: CostCategory; amount_net: number; note: string | null; unit: BidLineUnit; quantity: number | null; line_status: BidLineStatus; detail: BidSubLine[] | null };
+const subLineSchema = z
+  .array(z.object({ label: z.string().trim().min(1).max(120), qty: z.number().positive().lt(100000), rate: z.number().min(0).lt(1000000000) }))
+  .max(60);
+// The detail lines under a section, sent by the editor as JSON. Empty rows are dropped.
+function readDetail(raw: string | null): { detail: BidSubLine[] | null; error?: string } {
+  if (!raw) return { detail: null };
+  let data: unknown;
+  try { data = JSON.parse(raw); } catch { return { detail: null, error: "The detail lines could not be read. Try again." }; }
+  const rows = Array.isArray(data) ? data.filter((r) => r && typeof r === "object" && String((r as { label?: unknown }).label ?? "").trim()) : data;
+  const parsed = subLineSchema.safeParse(rows);
+  if (!parsed.success) return { detail: null, error: "Each detail line needs a name, a number above 0 and a rate." };
+  return { detail: parsed.data.length ? parsed.data : null };
+}
 const BID_LINE_UNITS: BidLineUnit[] = ["flat", "day", "week", "hour", "item"];
 function readLines(form: FormData): { lines: ReadLine[]; error?: string } {
   const lines: ReadLine[] = [];
@@ -170,8 +183,15 @@ function readLines(form: FormData): { lines: ReadLine[]; error?: string } {
     if (qty != null && !(Number.isFinite(qty) && qty > 0 && qty < 100000)) {
       return { lines: [], error: `How many for ${category.replace(/_/g, " ")}: a number above 0.` };
     }
-    if (line_status !== "quoted") lines.push({ category, amount_net: 0, note, unit: "flat", quantity: null, line_status });
-    else if (value != null) lines.push({ category, amount_net: value, note, unit, quantity: unit === "flat" ? null : qty, line_status });
+    const { detail, error: detailError } = readDetail(str(form, `detail_${category}`) ?? null);
+    if (detailError) return { lines: [], error: `${category.replace(/_/g, " ")}: ${detailError}` };
+    if (line_status !== "quoted") lines.push({ category, amount_net: 0, note, unit: "flat", quantity: null, line_status, detail: null });
+    else if (detail) {
+      // With detail lines, the section total is their sum.
+      const sum = Math.round(detail.reduce((a, d) => a + d.qty * d.rate, 0) * 100) / 100;
+      if (sum >= 1000000000) return { lines: [], error: `${category.replace(/_/g, " ")}: the detail lines add up to too much.` };
+      lines.push({ category, amount_net: sum, note, unit: "flat", quantity: null, line_status, detail });
+    } else if (value != null) lines.push({ category, amount_net: value, note, unit, quantity: unit === "flat" ? null : qty, line_status, detail: null });
   }
   return { lines };
 }
