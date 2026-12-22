@@ -1,11 +1,12 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, ListFilter, Percent, ScanSearch } from "lucide-react";
 import { TableMoney } from "@/components/Money";
 import { formatMoney } from "@/lib/domain";
 import { SHEET_SECTIONS, type SheetColumn, type SheetLine, type SheetSection } from "@/lib/sheet";
+import { baseColumn, baseFor, bidOf, citiesOf, difference, inView, outliers, shareAt, valueAt, type Baseline, type Outlier, type RowKey } from "@/lib/sheet-analysis";
 import type { CostCategory } from "@/lib/database.types";
 
 // The triple bid sheet: 18 numbered rows, one double column per vendor (the
@@ -32,6 +33,7 @@ export function BidSheet({
   approve = false,
   sumLabel = "Final sum",
   lineAction,
+  analyse = false,
 }: {
   cols: SheetColumn[];
   currency: string;
@@ -45,12 +47,50 @@ export function BidSheet({
   approve?: boolean;
   sumLabel?: string;
   lineAction?: (category: CostCategory, line: SheetLine) => React.ReactNode;
+  // Percentages, comparisons, filters and outliers. For the production side.
+  analyse?: boolean;
 }) {
   const [depth, setDepth] = useState<Depth>(start);
   const [toggled, setToggled] = useState<string[]>([]);
   const [hidden, setHidden] = useState<string[]>([]);
-  const shown = cols.filter((c) => !hidden.includes(c.id));
-  const span = shown.length * 2;
+  const [cities, setCities] = useState<string[]>([]);
+  const [versions, setVersions] = useState<string[]>([]);
+  const [categories, setCategories] = useState<CostCategory[]>([]);
+  const [filtering, setFiltering] = useState(false);
+  const [shares, setShares] = useState(false);
+  const [against, setAgainst] = useState("none");
+  const [inMoney, setInMoney] = useState(false);
+  const [finding, setFinding] = useState(false);
+  const [threshold, setThreshold] = useState(0.25);
+  const [onlyOutliers, setOnlyOutliers] = useState(false);
+  const [allFound, setAllFound] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+
+  const shown = inView(cols, { hidden, cities, versions });
+  const extraSum = (c: SheetColumn) => extras.reduce((a, e) => a + (e.amounts[bidOf(c)] ?? 0), 0);
+  const hasEarlier = cols.some((c) => c.earlier?.length);
+  const base: Baseline =
+    against === "budget" && budget != null ? { kind: "budget", amount: budget }
+    : against === "previous" && hasEarlier ? { kind: "previous" }
+    : against === "average" || against === "lowest" ? { kind: against }
+    : cols.some((c) => c.id === against) ? { kind: "bid", id: against }
+    : { kind: "none" };
+  const comparing = base.kind !== "none";
+  const baseName =
+    base.kind === "average" ? "Average" : base.kind === "lowest" ? "Lowest" : base.kind === "budget" ? "Budget" : base.kind === "previous" ? "previous version" : base.kind === "bid" ? cols.find((c) => c.id === base.id)!.vendor : "";
+  // Average, lowest and budget get a column of their own.
+  const baseCol = base.kind === "average" || base.kind === "lowest" || base.kind === "budget";
+  const beside = shares || comparing;
+  const found = finding ? outliers(shown, cols, base, threshold, { extras: extraSum, categories }) : [];
+  const flagged = new Set(found.map((o) => `${o.id}|${o.key}`));
+  const foundRows = new Set(found.flatMap((o) => [o.key, o.category as string]));
+  const only = finding && onlyOutliers;
+  const sections = SHEET_SECTIONS.filter((s) => (!categories.length || categories.includes(s.category)) && (!only || foundRows.has(s.category)));
+  const partial = categories.length > 0 || only;
+  const sumKey = `sum:${sections.map((s) => s.category).join(",")}`;
+  const filters = hidden.length + cities.length + versions.length + categories.length;
+  const vendors = shown.length + (baseCol ? 1 : 0);
+  const span = vendors * 2;
 
   // A row is open when the chosen depth opens it, unless it was tapped.
   const isOpen = (key: string, byDepth: boolean) => byDepth !== toggled.includes(key);
@@ -70,7 +110,35 @@ export function BidSheet({
     const high = Math.max(...real);
     return low === high ? "" : v === low ? " low" : v === high ? " high" : "";
   };
-  const extraSum = (c: SheetColumn) => extras.reduce((a, e) => a + (e.amounts[c.id] ?? 0), 0);
+  const scaled = shown.some((c) => c.scale !== undefined);
+  // What stands next to a figure: its share of the bid and how far it is off.
+  const note = (c: SheetColumn, key: RowKey) => {
+    if (!beside) return null;
+    const share = shares && key !== "extras" && key !== "final" ? shareAt(c, key) : null;
+    const d = comparing ? difference(valueAt(c, key, extraSum), baseFor(base, key, c, shown, cols, extraSum)) : null;
+    if (share == null && !d) return null;
+    // A bigger discount is good news, a bigger cost isn't.
+    const worse = key === "discount" ? -1 : 1;
+    const flat = d != null && (inMoney ? Math.abs(d.abs) < 0.5 : d.pct != null && Math.abs(d.pct) < 0.0005);
+    return (
+      <>
+        {share != null && share !== 0 && <span className="bs-share">{percent(share)}</span>}
+        {d && !(d.abs === 0 && valueAt(c, key, extraSum) === 0) && (
+          <span className={`bs-diff${flat || valueAt(c, key, extraSum) === 0 ? "" : d.abs * worse > 0 ? " up" : " down"}`}>
+            {flat ? "=" : inMoney || d.pct == null ? signed(d.abs, currency) : `${d.pct > 0 ? "+" : "−"}${percent(Math.abs(d.pct))}`}
+          </span>
+        )}
+      </>
+    );
+  };
+  // On a phone each bid has one narrow column, so the note goes under the figure.
+  const under = (c: SheetColumn, key: RowKey) => (beside ? <span className="bs-under">{note(c, key)}</span> : null);
+  const baseCell = (key: RowKey | null) => {
+    if (!baseCol) return null;
+    const v = key ? baseColumn(base, key, shown, extraSum) : null;
+    const assumed = base.kind === "budget" && key !== "final";
+    return <td colSpan={2} className={`bs-base${v != null && assumed ? " assumed" : ""}`}>{v == null ? null : <TableMoney amount={Math.round(v)} currency={currency} />}</td>;
+  };
   const final = shown.map((c) => c.total + extraSum(c));
   const anyContingency = shown.some((c) => c.contingency > 0);
   const secondYear = shown.some((c) => c.secondYear != null);
@@ -79,25 +147,41 @@ export function BidSheet({
   const fact = (label: string, value: (c: SheetColumn) => React.ReactNode) => (
     <tr className="bs-fact">
       <th scope="row">{label}</th>
+      {baseCell(null)}
       {shown.map((c) => <td key={c.id} colSpan={2}>{value(c) || <span className="faint">–</span>}</td>)}
     </tr>
   );
   // A row with one figure per vendor, in the sum column.
-  const plain = (label: React.ReactNode, value: (c: SheetColumn, i: number) => React.ReactNode, cls = "", left?: (c: SheetColumn) => React.ReactNode, tones?: number[]) => (
+  const plain = (label: React.ReactNode, value: (c: SheetColumn, i: number) => React.ReactNode, cls = "", left?: (c: SheetColumn) => React.ReactNode, tones?: number[], key: RowKey | null = null) => (
     <tr className={cls || undefined}>
       <th scope="row">{label}</th>
+      {baseCell(key)}
       {shown.map((c, i) => (
         <Fragment key={c.id}>
-          <td className="bs-a">{left?.(c)}</td>
-          <td className={`bs-s${tones ? tone(tones, i) : ""}`}>{value(c, i)}</td>
+          <td className="bs-a">{left?.(c)}{key && <span className="bs-beside">{note(c, key)}</span>}</td>
+          <td className={`bs-s${tones ? tone(tones, i) : ""}`}>{value(c, i)}{key && under(c, key)}</td>
         </Fragment>
       ))}
     </tr>
   );
 
+  const bidsInView = new Set(shown.filter((c) => !c.declined).map(bidOf)).size;
+  const toggleBid = (id: string) => {
+    if (!hidden.includes(id) && hidden.length === cols.length - 1) return; // one always stays
+    setHidden(flip(hidden, id));
+  };
+  const clear = () => { setHidden([]); setCities([]); setVersions([]); setCategories([]); };
+  // Opens the row an outlier is in and brings it into view.
+  const show = (o: Outlier) => {
+    const [category, sub] = o.key.split(":");
+    if (sub && !isOpen(category, depth !== "sections")) toggle(category);
+    requestAnimationFrame(() => requestAnimationFrame(() => wrap.current?.querySelector(`[data-row="${o.key}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" })));
+  };
+
   const linesRow = (section: SheetSection, sub: string) => (
     <tr className="bs-lines" key={`${section.category}${sub}-lines`}>
       <th scope="row"><span className="sr-only">Lines in {section.label}</span></th>
+      {baseCell(null)}
       {shown.map((c) => {
         const cell = c.cells[section.category];
         const lines = cell?.lines[sub] ?? [];
@@ -130,10 +214,10 @@ export function BidSheet({
     const values = shown.map((c) => (c.cells[section.category]?.status === "quoted" ? c.cells[section.category]!.amount : null));
     return function sum(c: SheetColumn, i: number) {
       const cell = c.cells[section.category];
-      const cls = `bs-s${tone(values, i)}${cell?.assumed ? " assumed" : ""}`;
+      const cls = `bs-s${tone(values, i)}${cell?.assumed ? " assumed" : ""}${flagged.has(`${c.id}|${section.category}`) ? " out" : ""}`;
       if (cell?.status === "excluded") return <td className={`${cls} none`}>Not included</td>;
       if (cell?.status === "separate") return <td className={`${cls} none`}>Separate</td>;
-      return <td className={cls}>{cell ? money(cell.amount, c) : <span className="zero">0</span>}</td>;
+      return <td className={cls}>{cell ? money(cell.amount, c) : <span className="zero">0</span>}{under(c, section.category)}</td>;
     };
   };
 
@@ -145,24 +229,83 @@ export function BidSheet({
             <button key={d.key} type="button" className="wi-pick" aria-pressed={depth === d.key} onClick={() => { setDepth(d.key); setToggled([]); }}>{d.label}</button>
           ))}
         </div>
-        {cols.length > 2 && (
-          <div className="wi-options" role="group" aria-label="Bids shown">
-            {cols.map((c) => {
-              const on = !hidden.includes(c.id);
-              return (
-                <button key={c.id} type="button" className="wi-pick" aria-pressed={on} disabled={on && shown.length === 1} onClick={() => setHidden((h) => (on ? [...h, c.id] : h.filter((x) => x !== c.id)))}>
-                  {c.vendor}
-                </button>
-              );
-            })}
+        {analyse ? (
+          <div className="bs-analyse">
+            <button type="button" className="wi-pick" aria-pressed={shares} onClick={() => setShares(!shares)}><Percent size={14} aria-hidden="true" /> of total</button>
+            {(cols.length > 1 || hasEarlier || budget != null) && (
+              <div className="bs-against">
+                <span id="bs-against">Compare to</span>
+                <select aria-labelledby="bs-against" value={comparing ? against : "none"} onChange={(e) => setAgainst(e.target.value)}>
+                  <option value="none">Nothing</option>
+                  {hasEarlier && <option value="previous">Previous version</option>}
+                  {cols.length > 1 && <option value="average">Average</option>}
+                  {cols.length > 1 && <option value="lowest">Lowest in each row</option>}
+                  {budget != null && !scaled && <option value="budget">Budget</option>}
+                  {cols.length > 1 && <optgroup label="A bid">{cols.map((c) => <option key={c.id} value={c.id}>{c.vendor}</option>)}</optgroup>}
+                </select>
+              </div>
+            )}
+            {comparing && (
+              <div className="wi-options" role="group" aria-label="Show the difference in">
+                <button type="button" className="wi-pick" aria-pressed={!inMoney} onClick={() => setInMoney(false)}>± %</button>
+                <button type="button" className="wi-pick" aria-pressed={inMoney} onClick={() => setInMoney(true)}>± {currency}</button>
+              </div>
+            )}
+            <button type="button" className="wi-pick" aria-expanded={filtering} aria-pressed={filters > 0} onClick={() => setFiltering(!filtering)}><ListFilter size={14} aria-hidden="true" /> Filter{filters > 0 && ` (${filters})`}</button>
+            {(cols.length > 1 || hasEarlier) && (
+              <button type="button" className="wi-pick" aria-pressed={finding} onClick={() => { setFinding(!finding); setOnlyOutliers(false); setAllFound(false); }}><ScanSearch size={14} aria-hidden="true" /> Outliers</button>
+            )}
           </div>
+        ) : (
+          cols.length > 2 && <Chips label="Bids shown" all={cols.map((c) => ({ key: c.id, label: c.vendor }))} on={(k) => !hidden.includes(k)} onPick={toggleBid} />
         )}
       </div>
-      <div className="table-wrap bs-wrap">
-        <table className="bs-table" style={{ "--vendors": shown.length } as React.CSSProperties}>
+      {analyse && filtering && (
+        <div className="bs-filter no-print">
+          {cols.length > 1 && <Chips title="Bids" label="Bids shown" all={cols.map((c) => ({ key: c.id, label: c.vendor }))} on={(k) => !hidden.includes(k)} onPick={toggleBid} />}
+          {citiesOf(cols).length > 1 && <Chips title="City" all={citiesOf(cols).map((c) => ({ key: c, label: c }))} on={(k) => cities.includes(k)} onPick={(k) => setCities(flip(cities, k))} />}
+          {hasEarlier && <Chips title="Earlier versions" all={cols.flatMap((c) => (c.earlier ?? []).map((e) => ({ key: e.id, label: `${c.vendor} v${e.version}` })))} on={(k) => versions.includes(k)} onPick={(k) => setVersions(flip(versions, k))} />}
+          <Chips title="Categories" all={SHEET_SECTIONS.map((x) => ({ key: x.category, label: `${x.no}. ${x.label}` }))} on={(k) => categories.includes(k as CostCategory)} onPick={(k) => setCategories(flip(categories, k as CostCategory))} />
+          {filters > 0 && <button type="button" className="quiet bs-clear" onClick={clear}>Clear filters</button>}
+        </div>
+      )}
+      {finding && (
+        <div className="bs-found no-print">
+          <div className="bs-found-head">
+            <h3>{found.length} {found.length === 1 ? "outlier" : "outliers"} <span className="muted">against {comparing ? (baseName === "Average" || baseName === "Lowest" || baseName === "Budget" ? `the ${baseName.toLowerCase()}` : baseName === "previous version" ? "the previous version" : baseName) : bidsInView > 2 ? "the middle bid" : "the other bid"}</span></h3>
+            <div className="wi-options" role="group" aria-label="Off by at least">
+              {[0.1, 0.25, 0.5].map((t) => <button key={t} type="button" className="wi-pick" aria-pressed={threshold === t} onClick={() => setThreshold(t)}>{t * 100} %+</button>)}
+              {found.length > 0 && <button type="button" className="wi-pick" aria-pressed={onlyOutliers} onClick={() => setOnlyOutliers(!onlyOutliers)}>Only these rows</button>}
+            </div>
+          </div>
+          {found.length > 0 && (
+            <ol>
+              {(allFound ? found : found.slice(0, 6)).map((o) => (
+                <li key={`${o.id}|${o.key}`}>
+                  <button type="button" onClick={() => show(o)}>
+                    <span className="bs-found-what"><strong>{o.no}. {o.label}</strong><span>{o.vendor}</span></span>
+                    <span className="bs-found-bar" aria-hidden="true"><i className={foundTone(o)} style={{ width: `${Math.max(3, (Math.abs(o.abs) / Math.abs(found[0].abs)) * 100)}%` }} /></span>
+                    <span className={`bs-found-sum ${foundTone(o)}`}>
+                      <strong>{signed(o.abs, currency)}</strong>
+                      <span>{o.kind === "missing" ? "not in this bid" : o.kind === "only" ? "only in this bid" : `${o.abs > 0 ? "+" : "−"}${percent(Math.abs(o.pct ?? 0))}`}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+          {found.length > 6 && <button type="button" className="quiet" onClick={() => setAllFound(!allFound)}>{allFound ? "Show the biggest 6" : `Show all ${found.length}`}</button>}
+        </div>
+      )}
+      {shown.length === 0 ? (
+        <div className="bs-empty"><p className="muted">No bid matches these filters.</p><button type="button" onClick={clear}>Clear filters</button></div>
+      ) : (
+      <div className="table-wrap bs-wrap" ref={wrap}>
+        <table className={`bs-table${beside ? " noted" : ""}`} style={{ "--vendors": vendors } as React.CSSProperties}>
           <thead>
             <tr>
               <th scope="col">Production Company</th>
+              {baseCol && <th scope="col" colSpan={2} className="bs-base">{baseName}{base.kind === "budget" && <span className="bs-tag">rows assumed</span>}</th>}
               {shown.map((c) => (
                 <th key={c.id} scope="col" colSpan={2}>
                   {c.href ? <Link href={c.href}>{c.vendor}</Link> : c.vendor}
@@ -179,7 +322,7 @@ export function BidSheet({
             {fact("Format", (c) => c.facts.format)}
           </tbody>
           <tbody className="bs-costs">
-            {SHEET_SECTIONS.map((s) => {
+            {sections.map((s) => {
               const sum = sumCell(s);
               const hasLines = (sub: string, label: string) =>
                 details &&
@@ -194,9 +337,10 @@ export function BidSheet({
                 const open = can && isOpen(s.category, depth === "lines");
                 return (
                   <Fragment key={s.category}>
-                    <tr className="bs-section">
+                    <tr className="bs-section" data-row={s.category}>
                       <th scope="row">{can ? <Toggle open={open} onClick={() => toggle(s.category)}>{name}</Toggle> : name}</th>
-                      {shown.map((c, i) => <Fragment key={c.id}><td className="bs-a" />{sum(c, i)}</Fragment>)}
+                      {baseCell(s.category)}
+                      {shown.map((c, i) => <Fragment key={c.id}><td className="bs-a">{note(c, s.category)}</td>{sum(c, i)}</Fragment>)}
                     </tr>
                     {open && linesRow(s, "")}
                   </Fragment>
@@ -205,28 +349,31 @@ export function BidSheet({
               const open = isOpen(s.category, depth !== "sections");
               return (
                 <Fragment key={s.category}>
-                  <tr className="bs-section">
+                  <tr className="bs-section" data-row={s.category}>
                     <th scope="row"><Toggle open={open} onClick={() => toggle(s.category)}>{name}</Toggle></th>
-                    {shown.map((c, i) => <Fragment key={c.id}><td className="bs-a" />{sum(c, i)}</Fragment>)}
+                    {baseCell(s.category)}
+                      {shown.map((c, i) => <Fragment key={c.id}><td className="bs-a">{note(c, s.category)}</td>{sum(c, i)}</Fragment>)}
                   </tr>
-                  {open && s.subs.map((r) => {
+                  {open && s.subs.filter((r) => !only || foundRows.has(`${s.category}:${r.key}`) || !s.subs.some((x) => foundRows.has(`${s.category}:${x.key}`))).map((r) => {
                     const key = `${s.category}:${r.key}`;
                     const can = hasLines(r.key, r.label);
                     const linesOpen = can && isOpen(key, depth === "lines");
                     const label = <>{r.key}) {r.label}</>;
                     return (
                       <Fragment key={key}>
-                        <tr className="bs-row">
+                        <tr className="bs-row" data-row={key}>
                           <th scope="row">{can ? <Toggle open={linesOpen} onClick={() => toggle(key)}>{label}</Toggle> : <span className="bs-label">{label}</span>}</th>
+                          {baseCell(key)}
                           {shown.map((c) => {
                             const cell = c.cells[s.category];
                             const broken = cell?.status === "quoted" && Object.keys(cell.lines).length > 0;
                             return (
                               <Fragment key={c.id}>
-                                <td className={`bs-a${cell?.lines[r.key]?.some((l) => l.assumed) ? " assumed" : ""}`}>
+                                <td className={`bs-a${cell?.lines[r.key]?.some((l) => l.assumed) ? " assumed" : ""}${flagged.has(`${c.id}|${key}`) ? " out" : ""}`}>
                                   {broken ? money(cell.subs[r.key] ?? 0, c) : cell?.status === "quoted" && cell.amount > 0 ? <span className="faint">–</span> : <span className="zero">0</span>}
+                                  {under(c, key)}
                                 </td>
-                                <td className="bs-s" />
+                                <td className="bs-s">{note(c, key)}</td>
                               </Fragment>
                             );
                           })}
@@ -238,22 +385,27 @@ export function BidSheet({
                 </Fragment>
               );
             })}
-            {plain("15. Production Costs", (c) => money(c.costs, c), "bs-total")}
-            {plain("16. (Profit %) & Markup", (c) => money(c.markup, c), "bs-section", (c) => `${((c.markupPct ?? 0) * 100).toFixed(c.markup ? 1 : 0)} %`)}
-            {anyContingency && plain("Contingency", (c) => money(c.contingency, c), "bs-section")}
-            {plain("17. Discount", (c) => (c.discount ? <>−{money(c.discount, c)}</> : <span className="zero">0</span>), "bs-section")}
-            {plain("18. Total Production Costs", (c) => money(c.total, c), "bs-total strong", undefined, shown.map((c) => c.total))}
-            {plain("Weather Day (not included)", (c) => (c.weatherDay == null ? <span className="faint">Not quoted</span> : money(c.weatherDay, c)), "bs-aside")}
+            {partial && plain("Sum of these rows", (c) => (c.scale === null ? <span className="faint">–</span> : <TableMoney amount={valueAt(c, sumKey) ?? 0} currency={currency} />), "bs-total", undefined, undefined, sumKey)}
+            {!partial && (
+              <>
+                {plain("15. Production Costs", (c) => money(c.costs, c), "bs-total", undefined, undefined, "costs")}
+                {plain("16. (Profit %) & Markup", (c) => money(c.markup, c), "bs-section", (c) => <span className={beside ? "bs-pct" : undefined}>{`${((c.markupPct ?? 0) * 100).toFixed(c.markup ? 1 : 0)} %`}</span>)}
+                {anyContingency && plain("Contingency", (c) => money(c.contingency, c), "bs-section", undefined, undefined, "contingency")}
+                {plain("17. Discount", (c) => (c.discount ? <>−{money(c.discount, c)}</> : <span className="zero">0</span>), "bs-section", undefined, undefined, "discount")}
+              </>
+            )}
+            {plain("18. Total Production Costs", (c) => money(c.total, c), "bs-total strong", undefined, shown.map((c) => c.total), "total")}
+            {!partial && plain("Weather Day (not included)", (c) => (c.weatherDay == null ? <span className="faint">Not quoted</span> : money(c.weatherDay, c)), "bs-aside")}
           </tbody>
-          {extras.length > 0 && (
+          {extras.length > 0 && !partial && (
             <tbody>
               <tr className="bs-head"><th scope="row">Additional Costs</th><td colSpan={span} /></tr>
-              {extras.map((e, i) => <Fragment key={i}>{plain(<span className="bs-label">{e.label}</span>, (c) => money(e.amounts[c.id] ?? 0, c), "bs-extra")}</Fragment>)}
+              {extras.map((e, i) => <Fragment key={i}>{plain(<span className="bs-label">{e.label}</span>, (c) => money(e.amounts[bidOf(c)] ?? 0, c), "bs-extra")}</Fragment>)}
               {plain("Sum Additional Costs", (c) => money(extraSum(c), c), "bs-total")}
             </tbody>
           )}
-          <tbody>
-            {extras.length > 0 && plain(<>{sumLabel} (in {currency})</>, (c) => money(c.total + extraSum(c), c), "bs-total strong final", undefined, final)}
+          {!partial && <tbody>
+            {extras.length > 0 && plain(<>{sumLabel} (in {currency})</>, (c) => money(c.total + extraSum(c), c), "bs-total strong final", undefined, final, "final")}
             {budget != null &&
               plain(
                 <>Against budget of {formatMoney(budget, currency)}</>,
@@ -269,17 +421,37 @@ export function BidSheet({
             {approve && (
               <tr className="bs-approve">
                 <th scope="row">Approved:</th>
+                {baseCell(null)}
                 {shown.map((c) => <td key={c.id} colSpan={2}><span /></td>)}
               </tr>
             )}
             {comments.length > 0 && (
               <tr className="bs-comments">
                 <th scope="row">Comments</th>
+                {baseCell(null)}
                 {shown.map((c) => <td key={c.id} colSpan={2}>{c.comments}</td>)}
               </tr>
             )}
-          </tbody>
+          </tbody>}
         </table>
+      </div>
+      )}
+    </div>
+  );
+}
+
+// A cost that is missing is a question, not a saving.
+const foundTone = (o: Outlier) => (o.kind === "missing" ? "gap" : o.abs > 0 ? "up" : "down");
+const flip = <T,>(list: T[], x: T) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
+const percent = (n: number) => `${(n * 100).toFixed(Math.abs(n) < 0.0995 ? 1 : 0)} %`;
+const signed = (n: number, currency: string) => `${n > 0 ? "+" : "−"}${formatMoney(Math.round(Math.abs(n)), currency)}`;
+
+function Chips({ title, label, all, on, onPick }: { title?: string; label?: string; all: { key: string; label: string }[]; on: (key: string) => boolean; onPick: (key: string) => void }) {
+  return (
+    <div className="bs-chips">
+      {title && <span className="bs-chips-title">{title}</span>}
+      <div className="wi-options" role="group" aria-label={label ?? title}>
+        {all.map((x) => <button key={x.key} type="button" className="wi-pick" aria-pressed={on(x.key)} onClick={() => onPick(x.key)}>{x.label}</button>)}
       </div>
     </div>
   );

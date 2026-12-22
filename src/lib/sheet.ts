@@ -170,6 +170,13 @@ export type SheetColumn = {
   comments: string | null;
   // Figures per shoot day or hour instead of in full; null when the bid doesn't say how many days.
   scale?: number | null;
+  // Where it shoots, for filtering.
+  city?: string | null;
+  // The bid's version, the bid an earlier version belongs to, and the versions
+  // before this one, newest first.
+  version?: number;
+  of?: string;
+  earlier?: SheetColumn[];
 };
 
 export type SheetRow = Pick<BidLineRow, "category" | "amount_net" | "note" | "line_status" | "detail">;
@@ -205,6 +212,7 @@ export function sheetColumn(
     vendor: bid.vendor,
     ...extra,
     declined: bid.status === "declined",
+    city: place ?? null,
     facts: {
       director: bid.director,
       dop: bid.dop ?? null,
