@@ -1,10 +1,11 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { BadgeCheck, CircleHelp, PencilLine, ReceiptText, Trash2 } from "lucide-react";
+import { BadgeCheck, CircleHelp, PencilLine, ReceiptText, Shuffle, Trash2 } from "lucide-react";
 import { BuyoutProposals } from "@/components/BuyoutProposals";
 import { Accordion, Section } from "@/components/Section";
 import { BuyoutForm } from "@/components/BuyoutForm";
 import { BuyoutSummary } from "@/components/BuyoutList";
+import { whatIfHref } from "@/lib/what-if/areas";
 import { requireUser } from "@/lib/session";
 import { canEditJob, formatMoney, seesAllJobs } from "@/lib/domain";
 import { buyoutStatus, sortByUrgency, todayIso } from "@/lib/buyouts";
@@ -62,7 +63,15 @@ export default async function JobBuyoutsPage({ params }: { params: Promise<{ id:
     <>
       <div className="stack-lg">
         <div className="page-head">
-          <h1>Buyouts</h1>
+          <div className="spread">
+            <h1>Buyouts</h1>
+            {buyouts.length + proposals.length > 0 && (
+              <Link className="button" href={whatIfHref(job.id, "usage")}>
+                <Shuffle size={16} strokeWidth={1.75} aria-hidden="true" />
+                What if…
+              </Link>
+            )}
+          </div>
           <div className="meta">
             <span>{job.job_number}</span>
             {buyouts.length > 0 && <span className="dot-sep">{buyouts.length} {buyouts.length === 1 ? "buyout" : "buyouts"}</span>}

@@ -1,12 +1,17 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { WhatIfBids } from "@/components/WhatIfBids";
+import { WhatIfMargin } from "@/components/WhatIfMargin";
+import { WhatIfTeam } from "@/components/WhatIfTeam";
 import { WhatIfTiming } from "@/components/WhatIfTiming";
+import { WhatIfUsage } from "@/components/WhatIfUsage";
+import { todayIso } from "@/lib/buyouts";
+import { loadPortfolio } from "@/lib/overview-data";
 import { requireUser } from "@/lib/session";
 import { canSeeCosts, seesAllJobs } from "@/lib/domain";
-import { WHAT_IF_AREAS, areaOf, whatIfHref } from "@/lib/what-if/areas";
-import { loadPastCityBids, toWhatIfBid } from "@/lib/what-if/load";
-import type { BidLineRow, BidRow, JobRow, TimingRow } from "@/lib/database.types";
+import { areaOf, openAreas, whatIfHref, type Sees } from "@/lib/what-if/areas";
+import { loadMargin, loadPastCityBids, loadRights, toWhatIfBid } from "@/lib/what-if/load";
+import type { BidLineRow, BidRow, FreelancerRow, JobRow, TimingRow } from "@/lib/database.types";
 
 export const instant = false;
 
@@ -30,8 +35,9 @@ export default async function WhatIfPage({
   ]);
   if (!jobData) notFound();
   const job = jobData as JobRow;
-  const seesCosts = canSeeCosts({ role: me?.role ?? null, isAdmin: seesAllJobs(profile) });
-  const area = areaOf(sp.of, seesCosts);
+  const all = seesAllJobs(profile);
+  const sees: Sees = { costs: canSeeCosts({ role: me?.role ?? null, isAdmin: all }), all };
+  const area = areaOf(sp.of, sees);
 
   return (
     <div className="stack-lg what-if">
@@ -43,11 +49,15 @@ export default async function WhatIfPage({
         </div>
       </div>
       <nav className="segmented-links" aria-label="What to play with">
-        {WHAT_IF_AREAS.filter((a) => seesCosts || !a.needsCosts).map((a) => (
+        {openAreas(sees).map((a) => (
           <Link key={a.key} href={whatIfHref(job.id, a.key)} aria-current={a.key === area ? "page" : undefined}>{a.label}</Link>
         ))}
       </nav>
-      {area === "bids" ? <BidsArea job={job} city={sp.city} days={sp.days} /> : <TimingArea job={job} date={sp.date} by={sp.by} mode={sp.mode} />}
+      {area === "bids" && <BidsArea job={job} city={sp.city} days={sp.days} />}
+      {area === "timing" && <TimingArea job={job} date={sp.date} by={sp.by} mode={sp.mode} />}
+      {area === "usage" && <WhatIfUsage jobId={job.id} currency={job.currency} {...await loadRights(supabase, job)} />}
+      {area === "team" && <TeamArea job={job} />}
+      {area === "margin" && <WhatIfMargin jobId={job.id} currency={job.currency} base={await loadMargin(supabase, job)} />}
     </div>
   );
 
@@ -69,6 +79,22 @@ export default async function WhatIfPage({
         past={past}
         otherCurrency={main.filter((b) => b.currency !== job.currency).map((b) => b.vendor)}
         start={{ city: city?.slice(0, 60) ?? null, days: asked > 0 && asked <= 60 ? asked : null }}
+      />
+    );
+  }
+
+  async function TeamArea({ job }: { job: JobRow }) {
+    const [portfolio, { data }] = await Promise.all([
+      loadPortfolio(supabase, profile.id),
+      supabase.from("freelancers").select("*").eq("active", true).order("name"),
+    ]);
+    return (
+      <WhatIfTeam
+        jobId={job.id}
+        jobs={portfolio.jobs}
+        people={portfolio.people}
+        freelancers={((data ?? []) as FreelancerRow[]).map((f) => ({ id: f.id, name: f.name, buy: Number(f.buy_rate), sell: Number(f.sell_rate), currency: f.currency }))}
+        today={todayIso()}
       />
     );
   }

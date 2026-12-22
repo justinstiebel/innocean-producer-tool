@@ -1,7 +1,10 @@
 import "server-only";
 import type { createClient } from "@/lib/supabase/server";
-import type { BidLineRow, BidRow, JobRow } from "@/lib/database.types";
+import { costsOf } from "@/lib/job-rules";
+import type { AgencyCostRow, BidLineRow, BidRow, BuyoutProposalRow, BuyoutRow, FreelancerBookingRow, JobRow } from "@/lib/database.types";
 import type { WhatIfBid } from "./bids";
+import type { MarginBase } from "./margin";
+import { monthsBetween, type Right } from "./usage";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
 
@@ -41,4 +44,56 @@ export async function loadPastCityBids(supabase: Client, job: Pick<JobRow, "id" 
   const lines = (lineData ?? []) as BidLineRow[];
   const jobs = new Map(((jobData ?? []) as Pick<JobRow, "id" | "job_number" | "title">[]).map((j) => [j.id, j.job_number ?? j.title]));
   return bids.map((b) => ({ ...toWhatIfBid(b, lines), past: { job: jobs.get(b.job_id) ?? "Another job", year: (b.received_on ?? b.created_at).slice(0, 4) } }));
+}
+
+// Rights in the tracker, plus the ones offered in bids and not decided yet.
+// Rights in another currency can't be added up here, so they are only counted.
+export async function loadRights(supabase: Client, job: Pick<JobRow, "id" | "currency">): Promise<{ rights: Right[]; otherCurrency: number }> {
+  const [{ data: tracked }, { data: offered }, { data: bids }] = await Promise.all([
+    supabase.from("buyouts").select("*").eq("job_id", job.id).order("created_at"),
+    supabase.from("buyout_proposals").select("*").eq("job_id", job.id).eq("status", "proposed").eq("verdict", "buyout").order("created_at"),
+    supabase.from("bids").select("id, vendor, status, currency").eq("job_id", job.id),
+  ]);
+  const bidOf = new Map(((bids ?? []) as Pick<BidRow, "id" | "vendor" | "status" | "currency">[]).map((b) => [b.id, b]));
+  const inTracker = ((tracked ?? []) as BuyoutRow[]).filter((b) => b.currency === job.currency);
+  // A follow-up offer replaces a right that is already in the tracker, so it isn't a second one.
+  const open = ((offered ?? []) as BuyoutProposalRow[]).filter((p) => !p.replaces_buyout_id && bidOf.get(p.bid_id)?.status !== "declined");
+  const offers = open.filter((p) => bidOf.get(p.bid_id)?.currency === job.currency);
+  return {
+    rights: [
+      ...inTracker.map((b) => ({ id: b.id, name: b.name, kind: b.kind, bidId: null, from: null, fee: b.fee == null ? null : Number(b.fee), media: b.media, territories: b.territories, months: monthsBetween(b.starts_on, b.ends_on), endless: !b.ends_on, terms: b.extension_terms })),
+      ...offers.map((p) => ({ id: p.id, name: p.name, kind: p.kind, bidId: p.bid_id, from: bidOf.get(p.bid_id)?.vendor ?? null, fee: p.fee == null ? null : Number(p.fee), media: p.media, territories: p.territories, months: p.term_months ?? monthsBetween(p.starts_on, p.ends_on), endless: false, terms: p.renewal_terms })),
+    ],
+    otherCurrency: (tracked ?? []).length - inTracker.length + open.length - offers.length,
+  };
+}
+
+// The same figures as Management > Revenue uses for this job. Heads and admins only.
+export async function loadMargin(supabase: Client, job: JobRow): Promise<MarginBase> {
+  const [{ data: bids }, { data: lines }, { data: costs }, { data: bookings }] = await Promise.all([
+    supabase.from("bids").select("*").eq("job_id", job.id).order("created_at"),
+    supabase.from("bid_lines").select("*").eq("job_id", job.id),
+    supabase.from("agency_costs").select("*").eq("job_id", job.id).order("position"),
+    supabase.from("freelancer_bookings").select("*").eq("job_id", job.id),
+  ]);
+  const { cmp } = costsOf({
+    job,
+    members: [],
+    briefs: [],
+    bids: ((bids ?? []) as BidRow[]).filter((b) => b.currency === job.currency),
+    lines: (lines ?? []) as BidLineRow[],
+    costs: [],
+    treatments: [],
+    timings: [],
+    buyouts: [],
+    proposals: [],
+    lastActivityAt: job.updated_at,
+  });
+  return {
+    status: job.status,
+    clientPrice: job.client_price_net == null ? null : Number(job.client_price_net),
+    vendors: cmp.bids.filter((b) => b.status !== "declined" && b.total > 0).map((b) => ({ id: b.id, name: b.vendor, total: b.total, awarded: b.status === "awarded" })),
+    lines: ((costs ?? []) as AgencyCostRow[]).map((c) => ({ label: c.label, kind: c.kind, amount: Number(c.amount_net), percent: c.unit === "percent" ? Number(c.quantity) : null })),
+    bookings: ((bookings ?? []) as FreelancerBookingRow[]).map((b) => ({ id: b.id, freelancer: "", freelancerId: b.freelancer_id, jobId: job.id, jobTitle: job.title, startsOn: b.starts_on, endsOn: b.ends_on, daysSold: Number(b.days_sold), daysWorked: b.days_worked == null ? null : Number(b.days_worked), buyRate: Number(b.buy_rate), sellRate: Number(b.sell_rate) })),
+  };
 }

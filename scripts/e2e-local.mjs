@@ -614,6 +614,50 @@ let northUrl;
   assert.equal(await snapshot(), before);
   ok("what if: a slipped date shows what moves and what no longer fits; the job itself is unchanged");
 
+  // Usage: the renewal price in the terms is used as offered; new countries are assumed.
+  const offeredBy = (await admin.from("bids").select("id").eq("job_id", wj.id).eq("vendor", "Bright Films").single()).data;
+  const { error: rightsError } = await admin.from("buyout_proposals").insert([
+    { job_id: wj.id, bid_id: offeredBy.id, line: "Lead", kind: "actor", name: "Lead driver", media: ["tv", "online"], territories: "Germany, Austria", term_months: 12, fee: 12000, renewal_terms: "+12 months for 80% of the fee" },
+  ]);
+  assert.equal(rightsError, null);
+  const allTables = async () => JSON.stringify(await Promise.all(["jobs", "job_members", "bids", "bid_lines", "timings", "buyouts", "buyout_proposals", "agency_costs"].map(async (t) => (await admin.from(t).select("*").eq(t === "jobs" ? "id" : "job_id", wj.id)).data.map((r) => JSON.stringify(r)).sort())));
+  const beforeMore = await allTables();
+  await p.goto(`${APP}/jobs/${wj.id}/buyouts`);
+  await p.click('a:has-text("What if…")');
+  await p.waitForURL(/what-if\?of=usage/);
+  await p.click('button.wi-pick:has-text("A second year")');
+  await p.waitForSelector("text=Adding a second year would cost about €9,600.");
+  assert.equal(await p.locator(".wi-assumed").count(), 0);
+  await p.fill('input[placeholder="e.g. France, Poland"]', "France");
+  await p.waitForSelector("text=Adding a second year and France would cost about €15,600.");
+  await p.waitForSelector("text=€6,000 assumed");
+  await shot(p, "22-what-if-usage");
+  ok("what if: a second year uses the renewal price in the bid; a new country is worked out and marked assumed");
+
+  // Team and margin are for the Head of Production and admins.
+  assert.equal(await p.locator('.segmented-links a:has-text("Margin")').count(), 0);
+  await p.goto(`${APP}/jobs/${wj.id}/what-if?of=margin`);
+  await p.waitForSelector("text=As they stand");
+  assert.equal(await p.locator("text=The department").count(), 0);
+  const whoAmI = (await admin.from("profiles").select("id, is_head").eq("email", users.producer).single()).data;
+  await admin.from("profiles").update({ is_head: true }).eq("id", whoAmI.id);
+  await p.goto(`${APP}/jobs/${wj.id}/team`);
+  await p.click('a:has-text("What if…")');
+  await p.waitForURL(/what-if\?of=team/);
+  await p.fill('input[type="date"] >> nth=0', "2027-02-08");
+  await p.fill('input[type="date"] >> nth=1', "2027-02-19");
+  await p.waitForSelector("text=is away, 1 date needs someone else.");
+  await p.waitForSelector("text=Shoot (Thu 11 Feb)");
+  await shot(p, "23-what-if-team");
+  await p.click('.segmented-links a:has-text("Margin")');
+  await p.waitForSelector("text=As it stands, the department keeps €0");
+  await p.click('.wi-lever:has-text("Our markup") >> button:text-is("10%")');
+  await p.waitForSelector("text=/The department would keep €[1-9]/");
+  await shot(p, "24-what-if-margin");
+  await admin.from("profiles").update({ is_head: whoAmI.is_head }).eq("id", whoAmI.id);
+  assert.equal(await allTables(), beforeMore);
+  ok("what if: team and margin open for the Head of Production only; the job itself is unchanged");
+
   const signedOut = await browser.newPage();
   await signedOut.goto(`${APP}/jobs/${wj.id}/what-if`);
   assert.match(signedOut.url(), /\/login/);
