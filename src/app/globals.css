@@ -473,6 +473,19 @@ table.brief-fit td.fit.not_mentioned { color: var(--faint); }
 .option-figures .grand { font-weight: 600; border-top-color: var(--border-strong); }
 .option-figures .under { color: var(--good); }
 .option-figures .over { color: var(--bad); }
+/* Triple bid sheet: the layout INNOCEAN uses to present costs upwards. */
+.sheet-head { margin: 0; display: flex; flex-wrap: wrap; gap: 6px 28px; font-size: 14px; }
+.sheet-head dt { color: var(--muted); font-size: 12px; }
+.sheet-head dd { margin: 0; font-weight: 500; }
+.bid-sheet tr.sheet-fact th, .bid-sheet tr.sheet-fact td { color: var(--muted); font-size: 13px; font-weight: 400; }
+.bid-sheet tr.sheet-sub th, .bid-sheet tr.sheet-sub td { font-weight: 600; border-top: 1px solid var(--border-strong); }
+.bid-sheet tr.sheet-group th { padding-top: 18px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 500; }
+.bid-sheet tr.sheet-total td { font-size: 16px; border-top: 2px solid var(--text); }
+.sheet-notes { display: grid; gap: 4px; }
+.sheet-notes p { margin: 0; color: var(--muted); }
+.sheet-approve { display: flex; align-items: flex-end; gap: 10px; padding-top: 20px; font-size: 14px; color: var(--muted); }
+.sheet-line { flex: 1; max-width: 280px; border-bottom: 1px solid var(--border-strong); height: 1px; }
+.sheet-line.short { max-width: 140px; }
 
 @media print {
   .sidenav, .topbar, .nav-scrim, .no-print { display: none !important; }
