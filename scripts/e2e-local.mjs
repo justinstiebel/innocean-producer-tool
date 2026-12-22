@@ -238,6 +238,27 @@ await p.waitForSelector('.flow-steps li[aria-current="step"] >> text=Triple bid'
 await shot(p, "03-job-producer");
 ok("details and activity are folded; status change, upload and teammate are logged");
 
+if (process.env.AI_FAKE === "1") {
+  // A slow background read must never hold up a click.
+  let release;
+  const held = new Promise((r) => (release = r));
+  await p.route("**/check", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await admin.from("job_state").delete().eq("job_id", jobUrl.split("/").pop());
+  const asked = p.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/check"));
+  await p.reload();
+  await asked;
+  await p.locator(`a[href="${new URL(jobUrl).pathname}/files"]`).first().click();
+  await p.waitForURL(`${jobUrl}/files`, { timeout: 15000 });
+  const answered = p.waitForResponse((r) => r.url().endsWith("/check"));
+  release();
+  assert.equal((await answered).status(), 204);
+  await p.unroute("**/check");
+  await p.goto(jobUrl);
+  ok("clicks go through while the assistant is still reading the job");
+}
 // The producer's read: fixed checks always; the assistant's read when AI is on.
 await p.waitForSelector("section.assistant >> text=Worth a look");
 await p.waitForSelector("section.assistant .rag");
@@ -924,6 +945,10 @@ assert.equal(await a.locator(".ask-fab").count(), 0);
 {
   const r = await account.context.request.post(`${jobUrl}/assistant`, { data: { messages: [{ role: "user", content: "Costs?" }] }, headers: { origin: APP } });
   assert.ok([404, 503].includes(r.status()), `account got ${r.status()} from the assistant`);
+}
+{
+  const r = await account.context.request.post(`${jobUrl}/check`, { headers: { origin: APP } });
+  assert.ok([404, 503].includes(r.status()), `account got ${r.status()} from the background read`);
 }
 ok("account person sees no assistant and cannot ask it");
 
