@@ -3,17 +3,14 @@ import { cleanTurns } from "@/lib/assistant";
 import { loadJobContext } from "@/lib/job-context";
 import { logAiCall } from "@/lib/job-state";
 import { hit } from "@/lib/rate-limit";
-import { parseCard, type Card } from "@/lib/studio";
+import { parseCard } from "@/lib/studio";
+import { fakeStudioResponse, studioResponse } from "@/lib/studio-stream";
 import { todayIso } from "@/lib/buyouts";
 import { createClient } from "@/lib/supabase/server";
 
-// The job studio. Streams newline-separated JSON events:
-//   {"type":"text","text":"..."}   part of the answer
-//   {"type":"card","card":{...}}   a change the producer can confirm
+// The job studio, streamed as NDJSON events (see studio-stream.ts).
 // Only the production side (the job's producers, Head of Production,
 // admins) can use it, and it reads the job with their own rights.
-
-type Event = { type: "text"; text: string } | { type: "card"; card: Card };
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -42,45 +39,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const ctx = await loadJobContext(supabase, id, true);
   if (!ctx) return new Response("Not found", { status: 404 });
 
-  const encoder = new TextEncoder();
-  const line = (e: Event) => encoder.encode(JSON.stringify(e) + "\n");
-  const headers = { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
-
   if (aiFake()) {
     const ask = turns[turns.length - 1].content.slice(0, 80);
-    const events: Event[] = [
+    return fakeStudioResponse([
       { type: "text", text: `Test answer about ${ctx.job.title}: ${ask}` },
+      { type: "card", card: parseCard("fake-facts", "show_facts", { facts: [{ label: "Bids in", value: "2 of 3", tone: "warn" }, { label: "Next date", value: "in 4 days" }] })! },
       { type: "card", card: parseCard("fake-date", "add_date", { kind: "meeting", title: "Studio test meeting", date: "2027-02-10", start_time: "10:00", end_time: "11:00", why: "Test card" })! },
       { type: "card", card: parseCard("fake-replies", "suggest_replies", { options: ["What is missing?", "Plan the shoot"] })! },
-    ];
-    return new Response(events.map((e) => JSON.stringify(e)).join("\n") + "\n", { headers });
+    ]);
   }
 
-  const stream = studioJob(ctx.dossier, turns, todayIso());
-  const out = new ReadableStream<Uint8Array>({
-    start(controller) {
-      stream.on("text", (delta) => controller.enqueue(line({ type: "text", text: delta })));
-      stream.on("contentBlock", (block) => {
-        if (block.type !== "tool_use") return;
-        const card = parseCard(block.id, block.name, block.input);
-        if (card) controller.enqueue(line({ type: "card", card }));
-      });
-      stream
-        .finalMessage()
-        .then(async (message) => {
-          if (message.stop_reason === "refusal") controller.enqueue(line({ type: "text", text: "\n\n(The assistant couldn't answer that one.)" }));
-          await logAiCall(supabase, user.id, id, "ask", message.usage);
-          controller.close();
-        })
-        .catch((error: unknown) => {
-          console.error(JSON.stringify({ ai_error: "studio", message: String(error) }));
-          controller.enqueue(line({ type: "text", text: "\n\n(The assistant didn't answer. Try again in a minute.)" }));
-          controller.close();
-        });
-    },
-    cancel() {
-      stream.abort();
-    },
-  });
-  return new Response(out, { headers });
+  return studioResponse(studioJob(ctx.dossier, turns, todayIso()), (usage) => logAiCall(supabase, user.id, id, "ask", usage), "studio");
 }

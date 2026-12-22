@@ -62,11 +62,17 @@ export async function savePerson(_prev: FormState, form: FormData): Promise<Form
     if (/duplicate key/i.test(error.message)) return { error: "That person is already saved.", values: typed(form) };
     return { error: dbError(error.message, { action: "addPerson", user: profile.id }), values: typed(form) };
   }
+  if (form.get("may_sign_in") === "on" && !profile.is_admin) {
+    revalidatePath("/admin");
+    revalidatePath("/overview/team");
+    return { ok: `Saved ${row.full_name ?? email.data}. An admin still needs to let them sign in.` };
+  }
   if (form.get("may_sign_in") === "on") {
     const { error: allowError } = await supabase.rpc("admin_allow", { p_value: email.data, p_note: row.full_name });
     if (allowError) return { error: dbError(allowError.message, { action: "allow", user: profile.id }) };
   }
   revalidatePath("/admin");
+  revalidatePath("/overview/team");
   return { ok: `Saved ${row.full_name ?? email.data}.` };
 }
 

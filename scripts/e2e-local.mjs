@@ -238,7 +238,8 @@ await shot(p, "03-job-producer");
 ok("details and activity are folded; status change, upload and teammate are logged");
 
 // The producer's read: fixed checks always; the assistant's read when AI is on.
-await p.waitForSelector("section.assistant >> text=Producer’s read");
+await p.waitForSelector("section.assistant >> text=Worth a look");
+await p.waitForSelector("section.assistant .rag");
 await p.waitForSelector("section.assistant .check-item");
 {
   const first = p.locator("section.assistant .check-item strong").first();
@@ -246,17 +247,17 @@ await p.waitForSelector("section.assistant .check-item");
   await p.click(`section.assistant button[aria-label="Not now: ${title}"]`);
   await p.waitForSelector(`section.assistant button[aria-label="Not now: ${title}"]`, { state: "detached" });
 }
-await p.click('.level-switch button:has-text("Everything")');
-await p.waitForSelector('.level-switch button.on:has-text("Everything")');
 if (process.env.AI_FAKE === "1") {
   await p.waitForSelector("text=Test read: the job is moving", { timeout: 20000 });
   // The studio: the conversation is on the job's home; the assistant
   // proposes a card, the producer shapes it and taps to confirm.
   assert.equal(await p.locator(".ask-fab").count(), 0);
-  await p.fill(".studio-compose textarea", "PPM is on 10 Feb, 10 to 11");
+  assert.equal(await p.locator(".chatbar").count(), 1);
+  await p.fill(".chatbar .studio-compose textarea", "PPM is on 10 Feb, 10 to 11");
   await p.keyboard.press("Enter");
   await p.waitForSelector(".studio-ai >> text=Test answer about");
   await p.waitForSelector('.studio-chip:has-text("What is missing?")');
+  await p.waitForSelector('.sfact >> text=2 of 3');
   const card = p.locator(".scard").filter({ has: p.locator('input[aria-label="Title"]') }).first();
   await card.locator('input[aria-label="Title"]').fill("PPM with client");
   await card.locator('button:has-text("Add to timings")').click();
@@ -269,8 +270,8 @@ if (process.env.AI_FAKE === "1") {
   }
   ok("studio: the assistant proposes a date card; the producer edits it and confirms, and it lands in the timings");
 }
-await p.click('.level-switch button:has-text("Next two weeks")');
-await p.waitForSelector('.level-switch button.on:has-text("Next two weeks")');
+await p.click('button[aria-label="Minimise the chat"]');
+await p.waitForSelector(".chatbar:not(.is-open)");
 await shot(p, "03a-producers-read");
 ok("producer's read shows checks, dismisses a point, and honours the noise level");
 
@@ -732,15 +733,32 @@ ok("account person can open job files");
   assert.ok(acc.is_head && !acc.is_admin);
   await a.goto(`${APP}/overview`);
   await a.waitForSelector("h1 >> text=Production overview");
-  await a.waitForSelector(".portfolio-headline");
   await a.waitForSelector(`.portfolio >> text=${jobNumber}`, { state: "attached" });
-  await a.waitForSelector(`.team-grid >> text=${fullNames.producer}`);
+  await a.waitForSelector(`.rag-team i[title="${fullNames.producer}"]`, { state: "attached" });
+  await a.waitForSelector(".rag-summary .rag-red");
   await a.waitForSelector('a.nav-item:has-text("Production overview")');
   if (process.env.AI_FAKE === "1") {
     assert.equal(await a.locator(".ask-fab").count(), 0);
-    await a.fill("#ask-panel textarea", "Who has room?");
+    await a.fill(".chatbar textarea", "Who has room?");
     await a.keyboard.press("Enter");
-    await a.waitForSelector("#ask-panel .ask-turn.assistant >> text=Test answer about");
+    await a.waitForSelector(".chatbar .studio-ai >> text=Test answer about");
+    await a.waitForSelector(".chatbar .sfact >> text=Active jobs");
+    // Management › Team: tell the chat who joins, confirm the card.
+    await a.click('a.nav-item:has-text("Team")');
+    await a.waitForSelector("h1 >> text=Team");
+    await a.waitForSelector(`.face-card >> text=${fullNames.producer}`);
+    const nora = `nora.neu.${run}@innocean.eu`;
+    await a.fill(".chatbar textarea", `Nora Neu joins as producer, ${nora}`);
+    await a.keyboard.press("Enter");
+    await a.waitForSelector('.chatbar .scard >> text=Add to the team');
+    await a.click('.chatbar button:has-text("Add person")');
+    await a.waitForSelector(".chatbar .scard.is-done");
+    const { data: added } = await admin.from("people").select("id, full_name").eq("email", nora);
+    assert.equal(added?.[0]?.full_name, "Nora Neu");
+    await shot(a, "17b-team");
+    await admin.from("people").delete().eq("email", nora);
+    ok("team page: the head says who joins in the chat, confirms the card, and the person is saved");
+    await a.goto(`${APP}/overview`);
   }
   assert.equal(await a.locator('a.nav-item:has-text("Admin")').count(), 0);
   await shot(a, "17-overview");
@@ -829,7 +847,7 @@ ok("outsider can't see the bids");
   await shot(m, "05b-phone-menu");
   if (process.env.AI_FAKE === "1") {
     await m.goto(jobUrl);
-    await m.fill(".studio-compose textarea", "Client wants a PPM on 10 Feb");
+    await m.fill(".chatbar .studio-compose textarea", "Client wants a PPM on 10 Feb");
     await m.keyboard.press("Enter");
     await m.waitForSelector(".scard");
     await m.locator(".scard").first().scrollIntoViewIfNeeded();

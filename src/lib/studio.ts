@@ -43,6 +43,35 @@ export const cardSchemas = {
   suggest_replies: z.object({
     options: z.array(z.string().min(1).max(80)).min(1).max(3),
   }),
+  show_facts: z.object({
+    title: opt(z.string().max(80)),
+    facts: z
+      .array(
+        z.object({
+          label: z.string().min(1).max(60),
+          value: z.string().min(1).max(40),
+          tone: z.enum(["good", "warn", "bad", "plain"]).nullish().transform((v) => v ?? "plain"),
+          href: opt(z.string().regex(/^\/[\w\-/?=&#.]*$/).max(200)),
+        }),
+      )
+      .min(1)
+      .max(6),
+  }),
+  add_person: z.object({
+    full_name: z.string().min(1).max(200),
+    email: z.string().email().max(254),
+    title: opt(z.string().max(120)),
+    company: opt(z.string().max(120)),
+    may_sign_in: z.boolean().nullish().transform((v) => v ?? true),
+    why: opt(z.string().max(400)),
+  }),
+  add_freelancer: z.object({
+    name: z.string().min(1).max(200),
+    email: opt(z.string().email().max(254)),
+    buy_rate: z.number().nonnegative().max(99999),
+    sell_rate: z.number().nonnegative().max(99999),
+    why: opt(z.string().max(400)),
+  }),
 } as const;
 
 export type CardName = keyof typeof cardSchemas;
@@ -69,16 +98,58 @@ export function cardNote(card: Card, state: "proposed" | "done" | "skipped"): st
       case "draft_message":
         return `draft to ${card.input.to}`;
       case "suggest_replies":
+      case "show_facts":
         return "";
+      case "add_person":
+        return `add ${card.input.full_name} (${card.input.email}) to the people list`;
+      case "add_freelancer":
+        return `add freelancer ${card.input.name}, buy ${card.input.buy_rate} / sell ${card.input.sell_rate} a day`;
     }
   })();
   if (!what) return "";
-  const verb = state === "proposed" ? "Proposed" : state === "done" ? "Producer confirmed" : "Producer skipped";
+  const verb = state === "proposed" ? "Proposed" : state === "done" ? "Confirmed" : "Skipped";
   return `[${verb}: ${what}]`;
 }
 
 // Tool definitions for Claude. The tools never run on Claude's side: each
 // call is shown to the producer as a card.
+const SHOW_FACTS_TOOL = {
+  name: "show_facts",
+  description:
+    "Show numbers, statuses or a short comparison as tiles instead of writing them out: up to six label/value pairs, each with a tone (good, warn, bad, plain). Use it whenever an answer has figures, dates, counts or a list of things. Values are very short (e.g. '€146k', '3 of 3', 'in 4 days'). href may link a tile to a page in the tool, e.g. /jobs/<id>/bids.",
+  input_schema: {
+    type: "object" as const,
+    properties: {
+      title: { type: "string" },
+      facts: {
+        type: "array",
+        maxItems: 6,
+        items: {
+          type: "object",
+          properties: {
+            label: { type: "string" },
+            value: { type: "string" },
+            tone: { type: "string", enum: ["good", "warn", "bad", "plain"] },
+            href: { type: "string" },
+          },
+          required: ["label", "value"],
+        },
+      },
+    },
+    required: ["facts"],
+  },
+};
+
+const SUGGEST_TOOL = {
+  name: "suggest_replies",
+  description: "Offer two or three short next steps the person can tap to continue (each under six words). Call it at the end of every answer.",
+  input_schema: {
+    type: "object" as const,
+    properties: { options: { type: "array", items: { type: "string" }, maxItems: 3 } },
+    required: ["options"],
+  },
+};
+
 export const STUDIO_TOOLS = [
   {
     name: "add_date",
@@ -138,16 +209,58 @@ export const STUDIO_TOOLS = [
       required: ["to", "body"],
     },
   },
+  SHOW_FACTS_TOOL,
+  SUGGEST_TOOL,
+];
+
+// The overview studio: questions over every job; figures as tiles.
+export const PORTFOLIO_TOOLS = [SHOW_FACTS_TOOL, SUGGEST_TOOL];
+
+// The team studio: the Head of Production builds the team by talking.
+export const TEAM_TOOLS = [
   {
-    name: "suggest_replies",
-    description: "Offer two or three short next steps the producer can tap to continue (each under six words). Call it at the end of every answer.",
+    name: "add_person",
+    description:
+      "Propose adding someone to the people list (staff, partners, client contacts), so they can be put on any job's team. Use when the person names someone to add. Ask for the email if it is missing; never invent one.",
     input_schema: {
       type: "object" as const,
-      properties: { options: { type: "array", items: { type: "string" }, maxItems: 3 } },
-      required: ["options"],
+      properties: {
+        full_name: { type: "string" },
+        email: { type: "string" },
+        title: { type: "string", description: "Job title, e.g. 'Senior Producer'" },
+        company: { type: "string" },
+        may_sign_in: { type: "boolean", description: "Whether they may sign in to the tool. Default true for INNOCEAN staff." },
+        why: { type: "string" },
+      },
+      required: ["full_name", "email"],
     },
   },
+  {
+    name: "add_freelancer",
+    description:
+      "Propose adding a freelance producer with their day rates: buy rate (what the agency pays) and sell rate (what the client is charged), net, per day. Ask for the rates if they are missing; never invent them.",
+    input_schema: {
+      type: "object" as const,
+      properties: {
+        name: { type: "string" },
+        email: { type: "string" },
+        buy_rate: { type: "number" },
+        sell_rate: { type: "number" },
+        why: { type: "string" },
+      },
+      required: ["name", "buy_rate", "sell_rate"],
+    },
+  },
+  SHOW_FACTS_TOOL,
+  SUGGEST_TOOL,
 ];
+
+// How every studio talks: almost no prose; tiles and cards carry the content.
+export const VISUAL_RULES = `How to answer (a person in flow on a phone or a laptop, talking, not reading a report):
+- Talk like a producer next to them: plain sentences, as long as the answer needs. Never answer with a list of everything, no headings, no bullet lists, no bold. Lead with what matters most and leave out the rest; offer it as a next step instead.
+- When an answer has figures, dates, counts or statuses, put the key ones (up to six) into show_facts tiles instead of listing them in text.
+- Anything that should change in the tool is a card, never a description.
+- Be eager: always offer the next move. End every answer with suggest_replies.`;
 
 export function studioSystem(character: string, today: string): string {
   return `${character.replace(
@@ -155,10 +268,21 @@ export function studioSystem(character: string, today: string): string {
     "You can change the job only by proposing cards (tools). Each card is shown to the producer, who shapes it and taps to confirm; only then does anything change.",
   )}
 
-You are in the job's studio: one conversation where the producer runs the job with you. This is a phone-first screen, so keep text very short: one to three sentences, or up to four bullet points. Never write long reports.
+You are in the job's studio: one conversation where the producer runs the job with you.
+${VISUAL_RULES}
 - When something should be added or changed in the tool (a date, an agency line, the next stage), do not describe it: propose it as a card. One card per change, at most four cards per answer.
 - When the producer needs to write to someone, use draft_message instead of writing the draft in text.
 - Lines in [brackets] in the conversation record cards you proposed and what the producer did with them.
-- End every answer with suggest_replies: two or three short, specific next steps.
 Today is ${today}. Dates and times are Europe/Berlin.`;
+}
+
+export function teamSystem(character: string, today: string): string {
+  return `${character.replace(/You cannot change anything in the tool;[^\n]*/, "")}
+
+You are in the team studio of the production department, with the Head of Production or an admin. Together you build and look after the team: staff producers, partners and freelance producers. They tell you about people in their own words; you turn that into cards (add_person, add_freelancer) they confirm with a tap. You can also answer who is loaded or free, from the team file.
+${VISUAL_RULES}
+- One card per person. If an email or a day rate is missing, ask for it in one short question, with suggest_replies.
+- Never invent an email address or a rate.
+- Lines in [brackets] record cards you proposed and what happened to them.
+Today is ${today}.`;
 }
