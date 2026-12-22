@@ -5,6 +5,7 @@ import Link from "next/link";
 import { RotateCcw } from "lucide-react";
 import { BUYOUT_KIND_LABELS, MEDIA, MEDIA_LABELS } from "@/lib/buyouts";
 import { formatMoney } from "@/lib/domain";
+import { How, Pick, Tiles } from "@/components/WhatIfParts";
 import { countriesOf, whatIfUsage, type Right, type UsageCost, type UsageScenario } from "@/lib/what-if/usage";
 
 const NOTHING: UsageScenario = { extraMonths: 0, countries: [], regionShare: 10, media: [], leaveOut: [] };
@@ -33,6 +34,7 @@ export function WhatIfUsage({ jobId, currency, rights: all, otherCurrency }: { j
   const playing = s.extraMonths > 0 || s.countries.length > 0 || s.media.length > 0;
   const extra = rows.reduce((a, r) => a + r.total, 0);
   const assumed = rows.reduce((a, r) => a + r.assumed, 0);
+  const today = rights.filter((r) => !s.leaveOut.includes(r.id)).reduce((a, r) => a + (r.fee ?? 0), 0);
   const missing = rows.filter((r) => r.unknown).length;
   const asks = [
     s.extraMonths && TIMES.find((t) => t.n === s.extraMonths)!.label.toLowerCase(),
@@ -42,20 +44,28 @@ export function WhatIfUsage({ jobId, currency, rights: all, otherCurrency }: { j
 
   return (
     <div className="stack-lg">
+      <Tiles
+        sentence={playing ? `Adding ${new Intl.ListFormat("en").format(asks)} would cost about ${money(extra)}${missing ? `, plus ${missing} without a figure` : ""}.` : "Pick what you want to add and see what it costs."}
+        tiles={[
+          { label: "Extra cost", value: playing ? `+${money(extra)}` : money(0), note: playing ? `on top of ${money(today)}` : "pick what to add" },
+          assumed > 0 && { label: "Of that assumed", value: money(assumed), tone: "assumed" },
+          playing && missing > 0 && { label: "Without a figure", value: missing },
+        ]}
+      />
       <div className="wi-levers">
         {vendors.length > 1 && (
           <fieldset className="wi-lever">
             <legend>Rights offered by</legend>
             <div className="wi-options">
-              {vendors.map(([id, name]) => <button key={id} type="button" className="wi-pick" aria-pressed={vendor === id} onClick={() => setVendor(id)}>{name}</button>)}
+              {vendors.map(([id, name]) => <Pick key={id} on={vendor === id} onClick={() => setVendor(id)}>{name}</Pick>)}
             </div>
           </fieldset>
         )}
         <fieldset className="wi-lever">
           <legend>Run it longer</legend>
           <div className="wi-options">
-            <button type="button" className="wi-pick" aria-pressed={!s.extraMonths} onClick={() => set({ extraMonths: 0 })}>As bought</button>
-            {TIMES.map((t) => <button key={t.n} type="button" className="wi-pick" aria-pressed={s.extraMonths === t.n} onClick={() => set({ extraMonths: t.n })}>{t.label}</button>)}
+            <Pick on={!s.extraMonths} onClick={() => set({ extraMonths: 0 })}>As bought</Pick>
+            {TIMES.map((t) => <Pick key={t.n} on={s.extraMonths === t.n} onClick={() => set({ extraMonths: t.n })}>{t.label}</Pick>)}
           </div>
         </fieldset>
         <label>
@@ -72,20 +82,14 @@ export function WhatIfUsage({ jobId, currency, rights: all, otherCurrency }: { j
           <legend>Add media</legend>
           <div className="wi-options">
             {MEDIA.filter((m) => m !== "all").map((m) => (
-              <button key={m} type="button" className="wi-pick" aria-pressed={s.media.includes(m)} onClick={() => set({ media: s.media.includes(m) ? s.media.filter((x) => x !== m) : [...s.media, m] })}>{MEDIA_LABELS[m]}</button>
+              <Pick key={m} on={s.media.includes(m)} onClick={() => set({ media: s.media.includes(m) ? s.media.filter((x) => x !== m) : [...s.media, m] })}>{MEDIA_LABELS[m]}</Pick>
             ))}
           </div>
         </fieldset>
+        {playing && <button type="button" className="quiet wi-reset" onClick={() => { setS(NOTHING); setText(""); }}><RotateCcw size={14} aria-hidden="true" /> Start over</button>}
       </div>
 
       <section aria-label="Result" className="stack">
-        <div className="spread">
-          <p className="wi-headline" aria-live="polite">
-            {playing ? `Adding ${new Intl.ListFormat("en").format(asks)} would cost about ${money(extra)}${missing ? `, plus ${missing} without a figure` : ""}.` : "Pick what you want to add and see what it costs."}
-          </p>
-          {playing && <button type="button" className="quiet" onClick={() => { setS(NOTHING); setText(""); }}><RotateCcw size={14} aria-hidden="true" /> Start over</button>}
-        </div>
-        {assumed > 0 && <p><span className="wi-assumed">{money(assumed)} assumed</span> <span className="small muted">Worked out from today&apos;s fees, each addition on its own. Ask the rights holder for the real price.</span></p>}
         {otherCurrency > 0 && <p className="small muted">{otherCurrency} {otherCurrency === 1 ? "right is" : "rights are"} in another currency and left out here.</p>}
         <ul className="wi-bars">
           {rows.map((r) => {
@@ -94,11 +98,11 @@ export function WhatIfUsage({ jobId, currency, rights: all, otherCurrency }: { j
               <li key={r.right.id} className="wi-bar wi-right">
                 <div className="wi-who">
                   <strong>{r.right.name}</strong>
-                  <span className="muted small">{BUYOUT_KIND_LABELS[r.right.kind]}{r.right.from ? ` · offered by ${r.right.from}` : ""} · {r.right.fee == null ? "no fee recorded" : money(r.right.fee)}{r.right.endless ? "" : r.right.months ? ` for ${r.right.months} months` : ""}</span>
+                  <span className="muted small">{BUYOUT_KIND_LABELS[r.right.kind]}{r.right.from ? ` · ${r.right.from}` : ""} · {r.right.fee == null ? "no fee recorded" : money(r.right.fee)}{r.right.endless ? "" : r.right.months ? ` for ${r.right.months} months` : ""}</span>
                 </div>
                 <div className="wi-whys">
                   {([["Longer", r.time], ["Countries", r.area], ["Media", r.media]] as [string, UsageCost][]).map(([k, c]) => c && (
-                    <span key={k} className="small"><b>{k}</b> {money(c.amount)} <span className={c.assumed ? "wi-why assumed" : "wi-why"}>{c.assumed ? "assumed: " : ""}{c.why}</span></span>
+                    <span key={k} className="small"><b>{k}</b> {money(c.amount)}{c.assumed && <span className="wi-assumed"> assumed</span>}</span>
                   ))}
                   {r.unknown && <span className="small wi-why assumed">Can&apos;t work it out: {r.unknown}</span>}
                 </div>
@@ -110,6 +114,14 @@ export function WhatIfUsage({ jobId, currency, rights: all, otherCurrency }: { j
             );
           })}
         </ul>
+        {playing && (
+          <How>
+            {rows.filter((r) => r.time || r.area || r.media).map((r) => (
+              <p key={r.right.id}><b>{r.right.name}</b> {[r.time, r.area, r.media].filter((c) => c != null).map((c) => c.why).join("; ")}</p>
+            ))}
+            <p>Each addition is worked out on its own. Ask the rights holder for the real price.</p>
+          </How>
+        )}
       </section>
     </div>
   );

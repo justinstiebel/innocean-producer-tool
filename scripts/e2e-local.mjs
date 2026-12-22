@@ -329,8 +329,14 @@ ok("producer's read shows checks, dismisses a point, and honours the noise level
 // Phase 2: bids, comparison, flags, agency costs, bottom line.
 let northUrl;
 {
+  // The form is open while there are no bids, then folds away.
+  const openAddBid = async () => {
+    await p.waitForSelector("#add-bid > summary");
+    if (!(await p.locator('#add-bid input[name="vendor"]').isVisible())) await p.click("#add-bid > summary");
+  };
   const addBid = async (vendor, director, ep, file) => {
     await p.goto(`${jobUrl}/bids`);
+    await openAddBid();
     await p.fill('input[name="vendor"]', vendor);
     await p.fill('input[name="director"]', director);
     if (ep) await p.fill('input[name="executive_producer"]', ep);
@@ -387,8 +393,10 @@ let northUrl;
   await shot(p, "10-bid-detail");
 
   await p.goto(`${jobUrl}/bids`);
-  await p.waitForSelector(".bid-row >> text=EP Mia Ek");
+  await p.waitForSelector(".bid-card >> text=EP Mia Ek");
   await p.waitForSelector("table.compare");
+  // What to check sits on each bid, folded.
+  for (const s of await p.locator(".bid-check > summary").all()) await s.click();
   await p.waitForSelector("text=Crew: 50 % above the other bids");
   await p.waitForSelector("text=Post-production: nothing listed");
   await p.waitForSelector("text=Production fee is 26 % of direct costs.");
@@ -485,6 +493,7 @@ let northUrl;
 
   // A follow-up bid adds to the awarded one instead of competing with it.
   await p.goto(`${jobUrl}/bids`);
+  await openAddBid();
   await p.fill('input[name="vendor"]', "North Films");
   await p.selectOption('#bids select[name="kind"]', "follow_up");
   await p.selectOption('#bids select[name="follows_bid_id"]', { label: "North Films" });
@@ -590,6 +599,7 @@ let northUrl;
   await p.waitForSelector("text=If everyone shot in Ljubljana, Salt Pictures would still be lowest");
   // Director 50,000 stays; gaffer 4 x 400 and travel 16,000 come from Halden.
   await p.waitForSelector('.wi-bar:has-text("Bright Films") >> text=€67,600');
+  await p.click(".wi-how > summary");
   await p.waitForSelector("text=Ljubljana figures come from Halden.");
   assert.equal(await p.locator(".wi-bar .wi-assumed").count(), 0);
   await p.click('button.wi-pick:text-is("2")');
@@ -630,7 +640,8 @@ let northUrl;
   assert.equal(await p.locator(".wi-assumed").count(), 0);
   await p.fill('input[placeholder="e.g. France, Poland"]', "France");
   await p.waitForSelector("text=Adding a second year and France would cost about €15,600.");
-  await p.waitForSelector("text=€6,000 assumed");
+  await p.waitForSelector('.wi-tile:has-text("Extra cost") >> text=+€15,600');
+  await p.waitForSelector('.wi-tile:has-text("Of that assumed") >> text=€6,000');
   await shot(p, "22-what-if-usage");
   ok("what if: a second year uses the renewal price in the bid; a new country is worked out and marked assumed");
 
@@ -647,7 +658,7 @@ let northUrl;
   await p.fill('input[type="date"] >> nth=0', "2027-02-08");
   await p.fill('input[type="date"] >> nth=1', "2027-02-19");
   await p.waitForSelector("text=is away, 1 date needs someone else.");
-  await p.waitForSelector("text=Shoot (Thu 11 Feb)");
+  await p.waitForSelector('.wi-chips li:has-text("Thu 11 Feb") >> text=Shoot');
   await shot(p, "23-what-if-team");
   await p.click('.segmented-links a:has-text("Margin")');
   await p.waitForSelector("text=As it stands, the department keeps €0");
@@ -798,7 +809,7 @@ let northUrl;
   await p.click('#buyouts button[aria-label="Not a buyout: Catering"]');
   await p.waitForSelector(`#buyouts >> text=${process.env.AI_FAKE === "1" ? 2 : 1} lines marked as not a buyout.`.replace("1 lines", "1 line"));
   await p.goto(`${jobUrl}/bids`);
-  await p.waitForSelector(".bid-row >> text=1 buyout line to check");
+  await p.waitForSelector(".bid-card >> text=1 buyout");
   await p.goto(`${jobUrl}/buyouts`);
   await p.waitForSelector('#check >> text=Lead actress');
   await p.click('#check summary:has-text("Check and accept")');

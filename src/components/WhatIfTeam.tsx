@@ -5,7 +5,8 @@ import Link from "next/link";
 import { formatMoney } from "@/lib/domain";
 import { dayLabel } from "@/lib/timings";
 import type { PortfolioJob } from "@/lib/portfolio";
-import { affected, coverFor, daysOf, workingDays, type Freelancer } from "@/lib/what-if/team";
+import { How, Pick, Tiles } from "@/components/WhatIfParts";
+import { affected, coverFor, daysOf, workingDays, type Cover, type Freelancer } from "@/lib/what-if/team";
 
 export function WhatIfTeam({
   jobId,
@@ -47,11 +48,18 @@ export function WhatIfTeam({
 
   return (
     <div className="stack-lg">
+      <Tiles
+        sentence={`If ${name} is away, ${dates.length === 0 ? "no planned date is affected" : `${dates.length} ${dates.length === 1 ? "date needs" : "dates need"} someone else`}. ${best ? `${best.name} could take it.` : cover.length ? "Nobody on the team is clear for it." : "There is no other producer in the tool yet."}`}
+        tiles={[
+          { label: "To cover", value: `${dates.length} ${dates.length === 1 ? "date" : "dates"}` },
+          { label: "Could take it", value: best?.name ?? "Nobody clear", note: best ? best.after.verdict : undefined, tone: best ? "good" : "bad" },
+        ]}
+      />
       <div className="wi-levers">
         <fieldset className="wi-lever">
           <legend>Who is away</legend>
           <div className="wi-options">
-            {job.producers.map((p) => <button key={p.id} type="button" className="wi-pick" aria-pressed={p.id === away} onClick={() => setAway(p.id)}>{p.name}</button>)}
+            {job.producers.map((p) => <Pick key={p.id} on={p.id === away} onClick={() => setAway(p.id)}>{p.name}</Pick>)}
           </div>
         </fieldset>
         <div className="wi-sentence">
@@ -61,24 +69,24 @@ export function WhatIfTeam({
       </div>
 
       <section aria-label="Result" className="stack">
-        <p className="wi-headline" aria-live="polite">
-          {`If ${name} is away, ${dates.length === 0 ? "no planned date is affected" : `${dates.length} ${dates.length === 1 ? "date needs" : "dates need"} someone else`}. `}
-          {best ? `${best.name} could take it.` : cover.length ? "Nobody on the team is clear for it." : "There is no other producer in the tool yet."}
-        </p>
-        {dates.length > 0 && <p className="small muted">{dates.slice(0, 6).map((d) => `${d.title} (${dayLabel(daysOf(d)[0], "long")})`).join(", ")}{dates.length > 6 ? ` and ${dates.length - 6} more` : ""}</p>}
+        {dates.length > 0 && (
+          <ul className="wi-chips" aria-label="Dates to cover">
+            {dates.slice(0, 6).map((d, i) => <li key={i} className={d.kind === "shoot" ? "shoot" : undefined}><b>{dayLabel(daysOf(d)[0], "long")}</b> {d.title}</li>)}
+            {dates.length > 6 && <li>+{dates.length - 6} more</li>}
+          </ul>
+        )}
         <ul className="wi-bars" aria-label="The team">
           {cover.map((c) => (
             <li key={c.id} className="wi-bar wi-right">
               <div className="wi-who"><strong>{c.name}</strong><span className="small muted">{c.jobsNow} {c.jobsNow === 1 ? "job" : "jobs"} now</span></div>
               <div className="wi-whys small">
-                {c.clashes.length === 0 ? "No clash with their own jobs" : c.clashes.slice(0, 3).map((x) => <span key={x.day} className={x.shoot ? "bad-text" : undefined}>{dayLabel(x.day, "long")}: {x.title}</span>)}
-                {c.clashes.length > 3 && <span className="muted">and {c.clashes.length - 3} more days</span>}
+                {c.clashes.length === 0 ? <span className="good-text">No clash</span> : byDate(c.clashes).map((g) => <span key={g.title} className={g.shoot ? "bad-text" : undefined}>{g.title} · {g.days === 1 ? dayLabel(g.first, "long") : `${g.days} days from ${dayLabel(g.first, "long")}`}</span>)}
               </div>
               <div className="wi-figure"><span className={`load-pill tone-${c.after.tone}`}>{c.after.verdict}</span></div>
             </li>
           ))}
         </ul>
-        <p className="small muted">Goes by the jobs and dates in the tool. Holidays and other absences aren&apos;t recorded here yet.</p>
+        <How><p>Goes by the jobs and dates in the tool. Holidays and other absences aren&apos;t recorded here yet.</p></How>
       </section>
 
       <section aria-label="Freelancers" className="stack">
@@ -103,4 +111,15 @@ export function WhatIfTeam({
       </section>
     </div>
   );
+}
+
+// One line per clashing date of theirs, not one per day.
+function byDate(clashes: Cover["clashes"]) {
+  const out = new Map<string, { title: string; first: string; days: number; shoot: boolean }>();
+  for (const c of clashes) {
+    const g = out.get(c.title);
+    if (g) g.days++;
+    else out.set(c.title, { title: c.title, first: c.day, days: 1, shoot: c.shoot });
+  }
+  return [...out.values()].slice(0, 4);
 }

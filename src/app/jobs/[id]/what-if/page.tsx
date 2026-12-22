@@ -45,7 +45,7 @@ export default async function WhatIfPage({
         <h1>What if…</h1>
         <div className="meta">
           <span>{job.job_number}</span>
-          <span className="dot-sep">Play freely. Nothing here changes the job.</span>
+          <span className="dot-sep">Nothing here changes the job</span>
         </div>
       </div>
       <nav className="segmented-links" aria-label="What to play with">

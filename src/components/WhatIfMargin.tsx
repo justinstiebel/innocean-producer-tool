@@ -4,6 +4,8 @@ import { useState } from "react";
 import Link from "next/link";
 import { RotateCcw } from "lucide-react";
 import { formatMoney, parseAmount } from "@/lib/domain";
+import { TableMoney } from "@/components/Money";
+import { How, Pick, Tiles } from "@/components/WhatIfParts";
 import { AS_IS, whatIfMargin, type MarginBase, type MarginScenario } from "@/lib/what-if/margin";
 
 export function WhatIfMargin({ jobId, currency, base }: { jobId: string; currency: string; base: MarginBase }) {
@@ -11,6 +13,7 @@ export function WhatIfMargin({ jobId, currency, base }: { jobId: string; currenc
   const [price, setPrice] = useState("");
   const set = (p: Partial<MarginScenario>) => setS((v) => ({ ...v, ...p }));
   const money = (n: number) => formatMoney(Math.round(n), currency);
+  const cell = (n: number) => <TableMoney amount={Math.round(n)} currency={currency} />;
   const now = whatIfMargin(base, AS_IS);
   const then = whatIfMargin(base, s);
 
@@ -34,41 +37,50 @@ export function WhatIfMargin({ jobId, currency, base }: { jobId: string; currenc
 
   return (
     <div className="stack-lg">
+      <Tiles
+        sentence={`${!playing ? `As it stands, the department keeps ${money(now.total)}` : `The department would keep ${money(then.total)}, ${Math.abs(diff) < 1 ? "the same as now" : `${money(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than now`}`}${then.marginPercent != null ? `. That's ${then.marginPercent}% of the client price.` : "."}`}
+        tiles={[
+          { label: "Department keeps", value: money(then.total), note: playing ? (Math.abs(diff) < 1 ? "no change" : `${diff > 0 ? "+" : "−"}${money(Math.abs(diff))}`) : "as it stands", tone: then.total < 0 ? "bad" : then.total > 0 ? "good" : undefined },
+          then.marginPercent != null && { label: "Of the client price", value: `${then.marginPercent}%` },
+          { label: "Client price", value: money(then.clientPrice), note: then.priceAssumed ? "assumed" : undefined, tone: then.priceAssumed ? "assumed" : undefined },
+        ]}
+      />
       <div className="wi-levers">
         {base.vendors.length > 1 && (
           <fieldset className="wi-lever">
             <legend>Vendor</legend>
             <div className="wi-options">
-              {base.vendors.map((v) => <button key={v.id} type="button" className="wi-pick" aria-pressed={then.vendorName === v.name} onClick={() => set({ vendor: v.id })}>{v.name}</button>)}
+              {base.vendors.map((v) => <Pick key={v.id} on={then.vendorName === v.name} onClick={() => set({ vendor: v.id })}>{v.name}</Pick>)}
             </div>
           </fieldset>
         )}
         <fieldset className="wi-lever">
           <legend>Negotiated off the vendor</legend>
           <div className="wi-options">
-            {[0, 2, 5, 10].map((n) => <button key={n} type="button" className="wi-pick" aria-pressed={s.vendorCut === n} onClick={() => set({ vendorCut: n })}>{n ? `${n}%` : "Nothing"}</button>)}
+            {[0, 2, 5, 10].map((n) => <Pick key={n} on={s.vendorCut === n} onClick={() => set({ vendorCut: n })}>{n ? `${n}%` : "Nothing"}</Pick>)}
           </div>
         </fieldset>
         <fieldset className="wi-lever">
           <legend>Our markup</legend>
           <div className="wi-options">
-            <button type="button" className="wi-pick" aria-pressed={s.markup == null} onClick={() => set({ markup: null })}>As it is, {now.markupPercent}%</button>
-            {[5, 10, 12, 15, 20].map((n) => <button key={n} type="button" className="wi-pick" aria-pressed={s.markup === n} onClick={() => set({ markup: n })}>{n}%</button>)}
+            <Pick on={s.markup == null} onClick={() => set({ markup: null })}>As it is, {now.markupPercent}%</Pick>
+            {[5, 10, 12, 15, 20].map((n) => <Pick key={n} on={s.markup === n} onClick={() => set({ markup: n })}>{n}%</Pick>)}
           </div>
         </fieldset>
         <label>
           Client price
           <input inputMode="decimal" value={price} placeholder={base.clientPrice == null ? "Not set on the job" : String(base.clientPrice)} onChange={(e) => { setPrice(e.target.value); const n = parseAmount(e.target.value); set({ price: n != null && Number.isFinite(n) && n > 0 ? n : null }); }} />
         </label>
+        {playing && <button type="button" className="quiet wi-reset" onClick={() => { setS(AS_IS); setPrice(""); }}><RotateCcw size={14} aria-hidden="true" /> Start over</button>}
       </div>
       <section aria-label="Result" className="stack">
-        <div className="spread">
-          <p className="wi-headline" aria-live="polite">
-            {!playing ? `As it stands, the department keeps ${money(now.total)}` : `The department would keep ${money(then.total)}, ${Math.abs(diff) < 1 ? "the same as now" : `${money(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than now`}`}
-            {then.marginPercent != null ? `. That's ${then.marginPercent}% of the client price.` : "."}
-          </p>
-          {playing && <button type="button" className="quiet" onClick={() => { setS(AS_IS); setPrice(""); }}><RotateCcw size={14} aria-hidden="true" /> Start over</button>}
-        </div>
+        {then.clientPrice > 0 && (
+          <div className="wi-split" aria-hidden="true">
+            {([["Vendor", then.vendor, "vendor"], ["Pass-through", then.pass, "pass"], ["We keep", Math.max(0, then.clientPrice - then.vendor - then.pass), "keep"]] as const).filter(([, n]) => n > 0).map(([label, n, cls]) => (
+              <span key={cls} className={cls} style={{ flexGrow: n }}><i>{label}</i></span>
+            ))}
+          </div>
+        )}
         <div className="table-wrap">
           <table className="compare">
             <thead><tr><th>Line</th><th>Now</th><th>What if</th></tr></thead>
@@ -76,20 +88,24 @@ export function WhatIfMargin({ jobId, currency, base }: { jobId: string; currenc
               {rows.map(([label, a, b, assumedNow, assumedThen]) => (
                 <tr key={label}>
                   <td>{label}</td>
-                  <td>{assumedNow && <span className="wi-assumed">assumed </span>}{money(a)}</td>
-                  <td>{assumedThen && <span className="wi-assumed">assumed </span>}{money(b)}</td>
+                  <td>{assumedNow && <span className="wi-assumed">assumed </span>}{cell(a)}</td>
+                  <td>{assumedThen && <span className="wi-assumed">assumed </span>}{cell(b)}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
-              <tr><td>Department keeps</td><td>{money(now.total)}</td><td className={then.total < 0 ? "bad-text" : undefined}>{money(then.total)}</td></tr>
-              <tr className="sub-row"><td>of which markups and fees</td><td>{money(now.markups)}</td><td>{money(then.markups)}</td></tr>
-              <tr className="sub-row"><td>of which savings</td><td>{money(now.savings)}</td><td>{money(then.savings)}</td></tr>
+              <tr><td>Department keeps</td><td>{cell(now.total)}</td><td className={then.total < 0 ? "bad-text" : undefined}>{cell(then.total)}</td></tr>
+              <tr className="sub-row"><td>of which markups and fees</td><td>{cell(now.markups)}</td><td>{cell(then.markups)}</td></tr>
+              <tr className="sub-row"><td>of which savings</td><td>{cell(now.savings)}</td><td>{cell(then.savings)}</td></tr>
             </tfoot>
           </table>
         </div>
-        {now.priceAssumed && <p className="small muted"><span className="wi-assumed">Assumed</span> This job has no client price yet, so it is taken as the vendor, pass-through costs, markups and fees added up. <Link href={`/jobs/${jobId}#details`}>Set the client price</Link></p>}
-        {!base.vendors.some((v) => v.awarded) && <p className="small muted">No bid is awarded yet, so &quot;now&quot; uses the lowest one.</p>}
+        {(now.priceAssumed || !base.vendors.some((v) => v.awarded)) && (
+          <How>
+            {now.priceAssumed && <p><span className="wi-assumed">Assumed</span> This job has no client price yet, so it is the vendor, pass-through costs, markups and fees added up. <Link href={`/jobs/${jobId}#details`}>Set the client price</Link></p>}
+            {!base.vendors.some((v) => v.awarded) && <p>No bid is awarded yet, so &quot;now&quot; uses the lowest one.</p>}
+          </How>
+        )}
       </section>
     </div>
   );

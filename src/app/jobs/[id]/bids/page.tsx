@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BadgeCheck, Calculator, ChevronRight, Columns3, CornerDownRight, FileText, Lock, ReceiptText, Shuffle } from "lucide-react";
+import { BadgeCheck, Calculator, ChevronRight, Columns3, CornerDownRight, FileText, Lock, Plus, Shuffle } from "lucide-react";
 import { NewBidForm } from "@/components/BidForms";
 import { setBidNda } from "@/app/jobs/work-actions";
 import { BottomLine } from "@/components/BottomLine";
-import { Section } from "@/components/Section";
+import { TableMoney } from "@/components/Money";
+import { Accordion, Section } from "@/components/Section";
 import { whatIfHref } from "@/lib/what-if/areas";
 import { requireUser } from "@/lib/session";
 import { canEditJob, canSeeCosts, formatMoney, seesAllJobs } from "@/lib/domain";
@@ -68,6 +69,10 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
   const comparison = compareBids(inputs, { budgetTarget: job.budget_target_net, formatMoney: (n) => money(n) });
   const summary = new Map(comparison.bids.map((s) => [s.id, s]));
   const withCosts = comparison.bids.filter((s) => s.total > 0);
+  const running = withCosts.filter((s) => s.status !== "declined");
+  const several = running.length > 1;
+  const lowest = several ? Math.min(...running.map((s) => s.total)) : null;
+  const scale = Math.max(1, Number(job.budget_target_net ?? 0), ...withCosts.map((s) => s.total));
   // Bids in another currency than the job can't be compared fairly; say so instead of mixing.
   const otherCurrency = bids.filter((b) => b.currency !== job.currency);
 
@@ -86,114 +91,111 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
           </div>
           <div className="meta">
             <span>{job.job_number}</span>
-            <span className="dot-sep">Budget target {money(job.budget_target_net)}</span>
-            <span className="dot-sep">All figures net, in {job.currency}</span>
+            <span className="dot-sep bid-target">{job.budget_target_net != null && <i aria-hidden="true" />}Budget {money(job.budget_target_net)}</span>
+            <span className="dot-sep">Net, {job.currency}</span>
           </div>
         </div>
 
-        {/* 1. The bids */}
-        <Section
-          id="bids"
-          icon={ReceiptText}
-          title="Bids"
-          description="One entry per production company, with any follow-up bids under it. Open a bid to enter its costs and find its buyouts."
-          aside={<span className="faint small">{bids.length} {bids.length === 1 ? "bid" : "bids"}</span>}
-        >
-          <div className="section-body stack">
-            {bids.length > 0 ? (
-              <ul className="bid-list">
-                {bids.map((b) => {
-                  const s = summary.get(b.id)!;
-                  return (
-                    <li key={b.id}>
-                    <div className="bid-row">
-                      <span>
-                        <Link href={`/jobs/${job.id}/bids/${b.id}`}>{b.vendor}</Link>
-                        <span className="sub">
-                          {[b.director && `Director ${b.director}`, b.executive_producer && `EP ${b.executive_producer}`, b.received_on && `received ${b.received_on}`]
-                            .filter(Boolean)
-                            .join(" · ") || "No details yet"}
-                          {b.file_id ? (
-                            <>
-                              {" · "}
-                              <Link href={`/jobs/${job.id}/files/${b.file_id}`} className="faint">
-                                <FileText size={11} aria-hidden="true" /> bid file
-                              </Link>
-                            </>
-                          ) : (
-                            <span className="faint"> · no file yet</span>
-                          )}
-                        </span>
-                      </span>
-                      <span className="row" style={{ gap: 6 }}>
-                        {(toCheck.get(b.id) ?? 0) > 0 && (
-                          <Link href={`/jobs/${job.id}/bids/${b.id}#buyouts`} className="tag tone-warn">
-                            <BadgeCheck size={12} aria-hidden="true" /> {toCheck.get(b.id)} buyout {toCheck.get(b.id) === 1 ? "line" : "lines"} to check
-                          </Link>
-                        )}
-                        {editable ? (
-                          <form action={setBidNda}>
-                            <input type="hidden" name="job_id" value={job.id} />
-                            <input type="hidden" name="bid_id" value={b.id} />
-                            <input type="hidden" name="signed" value={b.nda_signed_on ? "0" : "1"} />
-                            <button
-                              type="submit"
-                              className={`nda-chip${b.nda_signed_on ? " on" : ""}`}
-                              title={b.nda_signed_on ? `NDA signed ${b.nda_signed_on}. Tap to undo.` : "Tap once the NDA is signed"}
-                            >
-                              {b.nda_signed_on ? "NDA ✓" : "NDA needed"}
-                            </button>
-                          </form>
-                        ) : (
-                          <span className={`nda-chip${b.nda_signed_on ? " on" : ""}`}>{b.nda_signed_on ? "NDA ✓" : "No NDA"}</span>
-                        )}
-                        <span className="tag">{BID_STATUS_LABELS[b.status]}</span>
-                      </span>
-                      <span className="money">
-                        {s.total > 0 ? money(s.total) : <span className="faint">No costs yet</span>}
-                        <ChevronRight size={14} aria-hidden="true" className="faint" style={{ marginLeft: 6, verticalAlign: "-2px" }} />
-                      </span>
+        {/* 1. The bids: one card each, all bars on one scale */}
+        <section id="bids" className="stack" aria-label="The bids">
+          {bids.length > 0 ? (
+            <ul className="bid-list bid-board">
+              {bids.map((b) => {
+                const s = summary.get(b.id)!;
+                const over = lowest != null && s.status !== "declined" ? s.total - lowest : null;
+                return (
+                  <li key={b.id} className={`bid-card${s.status === "awarded" ? " awarded" : ""}${s.status === "declined" ? " declined" : ""}`}>
+                    <div className="bid-who">
+                      <Link href={`/jobs/${job.id}/bids/${b.id}`}>{b.vendor}</Link>
+                      <span className="sub">{[b.director, b.executive_producer && `EP ${b.executive_producer}`].filter(Boolean).join(" · ") || "No details yet"}</span>
+                      {(b.shoot_city || b.shoot_country || b.shoot_days) && (
+                        <span className="sub">{[b.shoot_city ?? b.shoot_country, b.shoot_days && `${Number(b.shoot_days)} ${Number(b.shoot_days) === 1 ? "day" : "days"}`].filter(Boolean).join(" · ")}</span>
+                      )}
                     </div>
+                    <div className="bid-figure">
+                      <strong>{s.total > 0 ? money(s.total) : <span className="faint">No costs yet</span>}</strong>
+                      {s.total > 0 && over != null && several && <span className={over === 0 ? "good-text" : "muted"}>{over === 0 ? "Lowest" : `+${money(over)}`}</span>}
+                    </div>
+                    {s.total > 0 && b.currency === job.currency && (
+                      <div className="bid-bar" aria-hidden="true">
+                        <span style={{ width: `${(100 * s.total) / scale}%` }} />
+                        {job.budget_target_net != null && <i style={{ left: `${(100 * Number(job.budget_target_net)) / scale}%` }} />}
+                      </div>
+                    )}
+                    <div className="bid-chips">
+                      <span className="tag">{BID_STATUS_LABELS[b.status]}</span>
+                      {editable ? (
+                        <form action={setBidNda}>
+                          <input type="hidden" name="job_id" value={job.id} />
+                          <input type="hidden" name="bid_id" value={b.id} />
+                          <input type="hidden" name="signed" value={b.nda_signed_on ? "0" : "1"} />
+                          <button
+                            type="submit"
+                            className={`nda-chip${b.nda_signed_on ? " on" : ""}`}
+                            title={b.nda_signed_on ? `NDA signed ${b.nda_signed_on}. Tap to undo.` : "Tap once the NDA is signed"}
+                          >
+                            {b.nda_signed_on ? "NDA ✓" : "NDA needed"}
+                          </button>
+                        </form>
+                      ) : (
+                        <span className={`nda-chip${b.nda_signed_on ? " on" : ""}`}>{b.nda_signed_on ? "NDA ✓" : "No NDA"}</span>
+                      )}
+                      {(toCheck.get(b.id) ?? 0) > 0 && (
+                        <Link href={`/jobs/${job.id}/bids/${b.id}#buyouts`} className="tag tone-warn">
+                          <BadgeCheck size={12} aria-hidden="true" /> {toCheck.get(b.id)} {toCheck.get(b.id) === 1 ? "buyout" : "buyouts"}
+                        </Link>
+                      )}
+                      {b.file_id && (
+                        <Link href={`/jobs/${job.id}/files/${b.file_id}`} className="tag">
+                          <FileText size={11} aria-hidden="true" /> Bid file
+                        </Link>
+                      )}
+                    </div>
+                    {s.total > 0 && s.flags.length > 0 && (
+                      <details className="bid-check">
+                        <summary><ChevronRight size={14} aria-hidden="true" /> {s.flags.length} to check</summary>
+                        <ul className="flags">
+                          {s.flags.map((f, i) => <li key={i}>{f.text}</li>)}
+                        </ul>
+                        {s.possibleSaving > 0 && <p className="small muted">Up to {money(s.possibleSaving)} less if each line matched the lowest bid.</p>}
+                      </details>
+                    )}
                     {followUpsOf(b.id).map((f) => (
                       <div key={f.id} className="bid-row follow-up">
                         <span>
                           <CornerDownRight size={14} aria-hidden="true" className="faint" style={{ marginRight: 6, verticalAlign: "-2px" }} />
                           <Link href={`/jobs/${job.id}/bids/${f.id}`}>Follow-up from {f.vendor}</Link>
-                          <span className="sub">{[f.received_on && `received ${f.received_on}`, f.notes?.slice(0, 80)].filter(Boolean).join(" · ") || "Adds to the bid above"}</span>
-                        </span>
-                        <span className="row" style={{ gap: 6 }}>
                           {(toCheck.get(f.id) ?? 0) > 0 && (
-                            <Link href={`/jobs/${job.id}/bids/${f.id}#buyouts`} className="tag tone-warn">
+                            <Link href={`/jobs/${job.id}/bids/${f.id}#buyouts`} className="tag tone-warn" style={{ marginLeft: 8 }}>
                               <BadgeCheck size={12} aria-hidden="true" /> {toCheck.get(f.id)} to check
                             </Link>
                           )}
-                          <span className="tag">{BID_STATUS_LABELS[f.status]}</span>
+                          <span className="sub">{[BID_STATUS_LABELS[f.status], f.notes?.slice(0, 60)].filter(Boolean).join(" · ")}</span>
                         </span>
                         <span className="money">+{money(bidTotal(f.id))}</span>
                       </div>
                     ))}
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="muted">{editable ? "No bids yet. Add the first one below when it comes in." : "No bids yet."}</p>
-            )}
-            {editable && (
-              <div className="inset">
-                <NewBidForm jobId={job.id} currency={job.currency} mainBids={bids.map((b) => ({ id: b.id, name: b.vendor }))} />
-              </div>
-            )}
-          </div>
-        </Section>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="muted">No bids yet.</p>
+          )}
+          {editable && (
+            <Accordion id="add-bid" icon={Plus} title="Add a bid" defaultOpen={bids.length === 0}>
+              <NewBidForm jobId={job.id} currency={job.currency} mainBids={bids.map((b) => ({ id: b.id, name: b.vendor }))} />
+            </Accordion>
+          )}
+        </section>
 
         {/* 2. Side by side */}
         {withCosts.length > 0 && (
           <Section
             id="compare"
             icon={Columns3}
-            title="Comparison"
-            description="Each cost line side by side. Lowest live figure in green, highest in amber. Declined bids are shown but not used as benchmark."
+            title="Side by side"
+            aside={withCosts.length > 1 ? <span className="heat-key small muted"><i className="low" /> lowest <i className="high" /> highest</span> : undefined}
           >
             <div className="section-body stack">
               {otherCurrency.length > 0 && (
@@ -202,7 +204,7 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
                 </p>
               )}
               <div className="table-wrap">
-                <table className="compare">
+                <table className="compare heat">
                   <thead>
                     <tr>
                       <th scope="col">Cost line</th>
@@ -224,7 +226,7 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
                           const cls = v == null ? "none" : several && v === row.low ? "low" : several && v === row.high ? "high" : undefined;
                           return (
                             <td key={s.id} className={cls}>
-                              {v == null ? "–" : money(v)}
+                              {v == null ? "–" : <TableMoney amount={v} currency={job.currency} />}
                             </td>
                           );
                         })}
@@ -234,13 +236,13 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
                   <tfoot>
                     <tr className="sub-row">
                       <td>Direct costs</td>
-                      {withCosts.map((s) => <td key={s.id}>{money(s.direct)}</td>)}
+                      {withCosts.map((s) => <td key={s.id}><TableMoney amount={s.direct} currency={job.currency} /></td>)}
                     </tr>
                     <tr>
                       <td>Total</td>
                       {withCosts.map((s) => (
                         <td key={s.id} className={s.lowestTotal && withCosts.length > 1 ? "low" : undefined}>
-                          {money(s.total)}
+                          <TableMoney amount={s.total} currency={job.currency} />
                         </td>
                       ))}
                     </tr>
@@ -251,47 +253,11 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
           </Section>
         )}
 
-        {/* 3. What to question */}
-        {withCosts.length > 0 && (
-          <Section
-            id="flags"
-            icon={Calculator}
-            title="What to check"
-            description="Calculated from the figures above. These are questions for the vendor, not verdicts."
-          >
-            <div className="section-body stack">
-              {withCosts.length < 2 && (
-                <p className="faint small">Line-by-line checks start once a second bid has costs.</p>
-              )}
-              {withCosts.map((s) => (
-                <div key={s.id} className="stack-sm">
-                  <div className="spread">
-                    <strong>{s.vendor}</strong>
-                    {s.possibleSaving > 0 && (
-                      <span className="small muted">
-                        Up to {money(s.possibleSaving)} if each line matched the lowest bid
-                      </span>
-                    )}
-                  </div>
-                  {s.flags.length ? (
-                    <ul className="flags">
-                      {s.flags.map((f, i) => <li key={i}>{f.text}</li>)}
-                    </ul>
-                  ) : (
-                    <p className="faint small">Nothing stands out.</p>
-                  )}
-                </div>
-              ))}
-            </div>
-          </Section>
-        )}
-
-        {/* 4. Bottom line */}
+        {/* 3. Bottom line */}
         <Section
           id="bottom-line"
           icon={Calculator}
           title="Bottom line"
-          description="Production cost plus the agency's own costs, against the budget target. Edit a cost and the total follows."
         >
           <div className="section-body padded">
             <BottomLine
