@@ -6,7 +6,7 @@ describe("studio cards", () => {
     const c = parseCard("t1", "add_date", { kind: "shoot", title: "Shoot", date: "2027-03-15", end_date: "2027-03-17", start_time: null });
     expect(c?.name).toBe("add_date");
     expect(c && "start_time" in c.input ? c.input.start_time : undefined).toBeUndefined();
-    expect(cardNote(c!, "done")).toBe('[Producer confirmed: date "Shoot" on 2027-03-15 to 2027-03-17]');
+    expect(cardNote(c!, "done")).toBe('[Confirmed: date "Shoot" on 2027-03-15 to 2027-03-17]');
   });
 
   it("rejects unknown tools and bad input", () => {

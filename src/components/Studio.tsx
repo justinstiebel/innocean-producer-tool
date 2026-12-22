@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowUp, Check, Copy, Mail, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { ArrowUp, Check, ChevronDown, Copy, Mail, Sparkles, UserPlus } from "lucide-react";
+import { savePerson } from "@/app/admin/actions";
+import { addFreelancer } from "@/app/overview/revenue-actions";
 import { saveTiming } from "@/app/jobs/timing-actions";
 import { saveAgencyLine } from "@/app/jobs/work-actions";
 import { setJobStatus } from "@/app/jobs/actions";
@@ -16,37 +19,62 @@ type Turn = { role: "user" | "assistant"; text: string; cards: Card[]; states: R
 
 const AGENCY_KIND_LABELS = { markup: "Markup", fee: "Agency fee", cost: "Pass-through" } as const;
 
-// The job studio: the conversation is where the producer runs the job.
-// The assistant answers briefly and proposes cards; a tap confirms each one.
+// A studio: the conversation is where the work happens. The assistant talks,
+// shows key figures as tiles and proposes cards; a tap confirms each one.
+// The job studio sits on every job page; the overview and the team page
+// have their own.
 export function Studio({
-  jobId,
-  status,
-  currency,
+  jobId = "",
+  status = "bidding",
+  currency = "EUR",
+  endpoint,
+  greeting = "What's happening on this job?",
+  placeholder = "Tell the job what's happening…",
+  label = "Job studio",
   starters,
   next,
   ndaMissing = [],
+  compact = false,
+  bar = false,
   children,
 }: {
-  jobId: string;
-  status: JobStatus;
-  currency: string;
+  bar?: boolean;
+  jobId?: string;
+  status?: JobStatus;
+  currency?: string;
+  endpoint?: string;
+  greeting?: string;
+  placeholder?: string;
+  label?: string;
   starters: string[];
   next?: React.ReactNode;
   ndaMissing?: string[];
+  compact?: boolean;
   children?: React.ReactNode;
 }) {
+  const url = endpoint ?? `/jobs/${jobId}/studio`;
   const router = useRouter();
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
-  const endRef = useRef<HTMLDivElement>(null);
+  const feedRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const started = turns.length > 0;
+  const [open, setOpen] = useState(!bar);
+  useEffect(() => {
+    if (!bar || !open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [bar, open]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
   useEffect(() => {
-    if (started) endRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [turns, started]);
+    const feed = feedRef.current;
+    if (started && feed) feed.scrollTo({ top: feed.scrollHeight, behavior: "smooth" });
+  }, [turns, started, open]);
 
   // What the assistant sees: its own text plus a note per card and what
   // happened to it.
@@ -61,6 +89,7 @@ export function Studio({
   async function send(text: string) {
     const q = text.trim();
     if (!q || busy) return;
+    setOpen(true);
     const history: Turn[] = [...turns, { role: "user", text: q, cards: [], states: {} }];
     let reply: Turn = { role: "assistant", text: "", cards: [], states: {} };
     setTurns([...history, reply]);
@@ -69,7 +98,7 @@ export function Studio({
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     try {
-      const res = await fetch(`/jobs/${jobId}/studio`, {
+      const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messages: toMessages(history) }),
@@ -121,16 +150,21 @@ export function Studio({
   const chips = busy ? [] : started ? replies : starters;
 
   return (
-    <section className="studio" aria-label="Job studio">
-      <header className="studio-head">
-        <span className="studio-mark" aria-hidden="true"><Sparkles size={14} strokeWidth={2} /></span>
-        <div>
-          <h2>Studio</h2>
-          <p className="notation faint">Producer · cost controller · production architect</p>
-        </div>
-      </header>
+    <section className={`studio${bar ? " chatbar" : ""}${compact ? " is-compact" : ""}${started ? " is-started" : ""}${open ? " is-open" : ""}`} aria-label={label}>
+      {bar && open && (
+        <button type="button" className="chatbar-min" onClick={() => setOpen(false)} aria-label="Minimise the chat">
+          <ChevronDown size={18} aria-hidden="true" />
+        </button>
+      )}
+      {open && !started && (
+        <p className="studio-greeting">
+          <span className="studio-mark" aria-hidden="true"><Sparkles size={14} strokeWidth={2} /></span>
+          {greeting}
+        </p>
+      )}
 
-      <div className="studio-feed" aria-live="polite">
+      {open && (
+      <div className="studio-feed" aria-live="polite" ref={feedRef}>
         {children}
         {turns.map((t, i) =>
           t.role === "user" ? (
@@ -146,12 +180,12 @@ export function Studio({
             </div>
           ),
         )}
-        <div ref={endRef} />
       </div>
+      )}
 
       <div className="studio-dock">
         {!started && next}
-        {chips.length > 0 && (
+        {chips.length > 0 && open && (
           <div className="studio-chips" role="list">
             {chips.map((s) => (
               <button key={s} type="button" role="listitem" className="studio-chip" onClick={() => send(s)}>
@@ -167,7 +201,11 @@ export function Studio({
             send(input);
           }}
         >
+          {bar && !open && started && (
+            <button type="button" className="chatbar-reopen" onClick={() => setOpen(true)}>{(() => { const n = turns.filter((t) => t.role === "assistant").length; return `${n} ${n === 1 ? "reply" : "replies"}`; })()}</button>
+          )}
           <textarea
+            onFocus={() => setOpen(true)}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -178,7 +216,7 @@ export function Studio({
             }}
             rows={1}
             maxLength={4000}
-            placeholder="Tell the job what's happening…"
+            placeholder={placeholder}
             aria-label="Message the studio"
           />
           <button type="submit" className="studio-send" disabled={busy || !input.trim()} aria-label="Send">
@@ -203,6 +241,12 @@ function StudioCard(props: CardProps) {
       return <StageCard {...props} input={card.input} />;
     case "draft_message":
       return <DraftCard {...props} input={card.input} />;
+    case "show_facts":
+      return <FactsCard input={card.input} />;
+    case "add_person":
+      return <PersonCard {...props} input={card.input} />;
+    case "add_freelancer":
+      return <FreelancerCard {...props} input={card.input} />;
     default:
       return null;
   }
@@ -427,5 +471,104 @@ function DraftCard({ input, state, ndaMissing, onSettle }: CardProps & { input: 
         </a>
       </div>
     </div>
+  );
+}
+
+// Key figures as tiles: no confirm, just a glance (and a link where useful).
+function FactsCard({ input }: { input: CardInput<"show_facts"> }) {
+  return (
+    <div className="sfacts">
+      {input.title && <p className="notation faint">{input.title}</p>}
+      <ul>
+        {input.facts.map((f, i) => {
+          const body = (
+            <>
+              <strong>{f.value}</strong>
+              <span>{f.label}</span>
+            </>
+          );
+          return (
+            <li key={i} className={`sfact tone-${f.tone}`}>
+              {f.href ? <Link href={f.href}>{body}</Link> : body}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function initials(name: string) {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
+}
+
+function PersonCard({ input, state, onSettle }: CardProps & { input: CardInput<"add_person"> }) {
+  const [v, setV] = useState({ full_name: input.full_name, email: input.email, title: input.title ?? "", company: input.company ?? "", may: input.may_sign_in });
+  const { pending, error, run } = useAction();
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        const fd = new FormData();
+        fd.set("full_name", v.full_name);
+        fd.set("email", v.email);
+        fd.set("title", v.title);
+        fd.set("company", v.company);
+        fd.set("phone", "");
+        if (v.may) fd.set("may_sign_in", "on");
+        run(() => savePerson({}, fd), () => onSettle("done"));
+      }}
+    >
+      <Shell kind="Add to the team" state={state} why={input.why} action="Add person" onSkip={() => onSettle("skipped")} error={error} pending={pending}>
+        <div className="scard-person">
+          <span className="avatar big" aria-hidden="true">{initials(v.full_name) || <UserPlus size={18} />}</span>
+          <div className="scard-fields">
+            <input aria-label="Name" value={v.full_name} onChange={(e) => setV({ ...v, full_name: e.target.value })} maxLength={200} />
+            <input aria-label="Email" type="email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} maxLength={254} />
+            <div className="scard-row">
+              <input aria-label="Job title" placeholder="Job title" value={v.title} onChange={(e) => setV({ ...v, title: e.target.value })} maxLength={120} />
+              <input aria-label="Company" placeholder="Company" value={v.company} onChange={(e) => setV({ ...v, company: e.target.value })} maxLength={120} />
+            </div>
+            <label className="scard-inline check">
+              <input type="checkbox" checked={v.may} onChange={(e) => setV({ ...v, may: e.target.checked })} /> May sign in
+            </label>
+          </div>
+        </div>
+      </Shell>
+    </form>
+  );
+}
+
+function FreelancerCard({ input, state, onSettle }: CardProps & { input: CardInput<"add_freelancer"> }) {
+  const [v, setV] = useState({ name: input.name, email: input.email ?? "", buy: String(input.buy_rate), sell: String(input.sell_rate) });
+  const { pending, error, run } = useAction();
+  const margin = (Number(v.sell) || 0) - (Number(v.buy) || 0);
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        const fd = new FormData();
+        fd.set("name", v.name);
+        fd.set("email", v.email);
+        fd.set("buy_rate", v.buy);
+        fd.set("sell_rate", v.sell);
+        run(() => addFreelancer({}, fd), () => onSettle("done"));
+      }}
+    >
+      <Shell kind="Add a freelancer" state={state} why={input.why} action="Add freelancer" onSkip={() => onSettle("skipped")} error={error} pending={pending}>
+        <div className="scard-person">
+          <span className="avatar big" aria-hidden="true">{initials(v.name) || "F"}</span>
+          <div className="scard-fields">
+            <input aria-label="Name" value={v.name} onChange={(e) => setV({ ...v, name: e.target.value })} maxLength={200} />
+            <input aria-label="Email" type="email" placeholder="Email" value={v.email} onChange={(e) => setV({ ...v, email: e.target.value })} maxLength={254} />
+            <div className="scard-rates">
+              <label>Buy / day<input inputMode="decimal" value={v.buy} onChange={(e) => setV({ ...v, buy: e.target.value })} /></label>
+              <label>Sell / day<input inputMode="decimal" value={v.sell} onChange={(e) => setV({ ...v, sell: e.target.value })} /></label>
+              <span className={`scard-margin ${margin > 0 ? "tone-good" : "tone-bad"}`}><strong>{margin.toLocaleString("de-DE")} €</strong><span className="notation">margin / day</span></span>
+            </div>
+          </div>
+        </div>
+      </Shell>
+    </form>
   );
 }

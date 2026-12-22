@@ -39,6 +39,7 @@ export async function addFreelancer(_prev: FormState, form: FormData): Promise<F
   const { error } = await supabase.from("freelancers").insert({ name, email: email || null, buy_rate: buy.value, sell_rate: sell.value, notes: str(form, "notes").slice(0, 2000) || null });
   if (error) return { error: dbError(error.message, { action: "addFreelancer", user: profile.id }), values: typed(form) };
   revalidatePath("/overview/revenue");
+  revalidatePath("/overview/team");
   return { ok: `${name} added.` };
 }
 

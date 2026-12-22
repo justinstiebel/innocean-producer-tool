@@ -1,15 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, CalendarDays, Users } from "lucide-react";
-import { AskPortfolio } from "@/components/AskJob";
 import { RefreshSummaries } from "@/components/RefreshSummaries";
+import { RAG } from "@/components/JobAssistant";
 import { requireUser } from "@/lib/session";
 import { aiEnabled } from "@/lib/ai";
 import { todayIso } from "@/lib/buyouts";
 import { STATUSES, STATUS_LABELS, formatDateTime, seesAllJobs } from "@/lib/domain";
-import { AREA_PATHS, HEALTH_LABELS, type CheckItem } from "@/lib/job-checks";
+import { AREA_PATHS } from "@/lib/job-checks";
 import { loadPortfolio } from "@/lib/overview-data";
-import { headline, sortPortfolio, teamLoad, topItems, type PortfolioJob } from "@/lib/portfolio";
+import { teamLoad, topItems, type PortfolioJob } from "@/lib/portfolio";
 import { formatWhen } from "@/lib/timings";
 
 export const instant = false;
@@ -23,10 +22,13 @@ export default async function OverviewPage() {
 
   const today = todayIso();
   const data = await loadPortfolio(supabase, profile.id);
-  const sorted = sortPortfolio(data.jobs, today);
   const loads = teamLoad(data.jobs, today, data.people);
   const aiOn = aiEnabled();
   const stretched = loads.filter((l) => l.tone === "bad" || l.tone === "warn").length;
+  const rank = { stuck: 0, attention: 1, on_track: 2 } as const;
+  const ordered = [...data.jobs].sort((x, y) => rank[x.health] - rank[y.health] || (x.dates[0]?.starts_at ?? "9").localeCompare(y.dates[0]?.starts_at ?? "9"));
+  const counts = { stuck: 0, attention: 0, on_track: 0 };
+  for (const j of data.jobs) counts[j.health] += 1;
 
   return (
     <div className="stack-lg portfolio">
@@ -35,137 +37,53 @@ export default async function OverviewPage() {
           <h1>Production overview</h1>
           {aiOn && <RefreshSummaries hasAny={Boolean(data.readAt)} />}
         </div>
-        <p className="portfolio-headline">{headline(sorted, loads)}</p>
+        
         <div className="meta">
           <span>{data.jobs.length} active {data.jobs.length === 1 ? "job" : "jobs"}</span>
           {data.readAt && <span className="dot-sep">Assistant’s last read {formatDateTime(data.readAt)}</span>}
         </div>
       </div>
 
-      <nav className="portfolio-counts" aria-label="Summary">
-        <a href="#now" className={sorted.now.length ? "tone-bad" : "tone-good"}>
-          <strong>{sorted.now.length}</strong>
-          <span>Need you now</span>
-        </a>
-        <a href="#coming" className={sorted.coming.length ? "tone-warn" : "tone-good"}>
-          <strong>{sorted.coming.length}</strong>
-          <span>Coming up</span>
-        </a>
-        <a href="#well" className="tone-good">
-          <strong>{sorted.well.length}</strong>
-          <span>Running well</span>
-        </a>
-        <a href="#team" className={loads.some((l) => l.tone === "bad") ? "tone-bad" : stretched ? "tone-warn" : "tone-good"}>
-          <strong>{stretched}</strong>
-          <span>{stretched === 1 ? "Producer stretched" : "Producers stretched"}</span>
-        </a>
+
+      <nav className="rag-summary" aria-label="Jobs by status">
+        {(["stuck", "attention", "on_track"] as const).map((h) => (
+          <a key={h} href="#jobs" className={`rag rag-${RAG[h].tone}`}>
+            <i aria-hidden="true" />
+            <strong>{counts[h]}</strong>
+            <span>{RAG[h].label}</span>
+          </a>
+        ))}
+        <Link href="/overview/team" className="rag-team">
+          <span className="pf-faces">{loads.slice(0, 6).map((l) => <i key={l.id} title={l.name} className={`tone-${l.tone}`}>{initialsOf(l.name)}</i>)}</span>
+          <span>{stretched ? `${stretched} stretched` : "Team has room"}</span>
+        </Link>
       </nav>
 
-      {aiOn && <AskPortfolio />}
-
-      <section id="now" aria-labelledby="now-h" className="portfolio-band">
-        <h2 id="now-h" className="band-title tone-bad">Needs you now</h2>
-        {sorted.now.length === 0 ? (
-          <p className="band-empty">Nothing urgent on any job.</p>
+      <section id="jobs" aria-label="Jobs">
+        {ordered.length === 0 ? (
+          <p className="band-empty">No active jobs.</p>
         ) : (
-          <ul className="pf-list">
-            {sorted.now.map((j) => (
-              <JobCard key={j.id} job={j} items={topItems(j.items, ["now"])} />
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section id="coming" aria-labelledby="coming-h" className="portfolio-band">
-        <h2 id="coming-h" className="band-title tone-warn">Coming down the road</h2>
-        <p className="band-sub notation">2 to 6 weeks out</p>
-        {sorted.coming.length === 0 ? (
-          <p className="band-empty">Nothing on the horizon.</p>
-        ) : (
-          <ul className="pf-list">
-            {sorted.coming.map(({ job, items, dates }) => (
-              <JobCard key={job.id} job={job} items={items} dates={dates} />
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section id="well" aria-labelledby="well-h" className="portfolio-band">
-        <details>
-          <summary>
-            <h2 id="well-h" className="band-title tone-good">Running well</h2>
-            <span className="faint small">{sorted.well.length} {sorted.well.length === 1 ? "job" : "jobs"}</span>
-          </summary>
-          {sorted.well.length === 0 ? (
-            <p className="band-empty">None yet.</p>
-          ) : (
-            <ul className="pf-quiet">
-              {sorted.well.map((j) => {
-                const next = j.dates[0];
-                return (
-                  <li key={j.id}>
-                    <Link href={`/jobs/${j.id}`}>
-                      <span className="faint small">{j.number}</span> {j.title}
-                    </Link>
-                    <span className="faint small">
-                      {STATUS_LABELS[j.status]} · {j.producers.map((p) => p.name).join(", ") || "No producer"}
-                      {next ? ` · next: ${next.title}, ${formatWhen(next.starts_at, next.ends_at, next.all_day)}` : ""}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </details>
-      </section>
-
-      <section id="team" aria-labelledby="team-h" className="portfolio-band">
-        <h2 id="team-h" className="band-title">
-          <Users size={14} aria-hidden="true" /> Team
-        </h2>
-        <p className="band-sub notation">Next six weeks</p>
-        {loads.length === 0 ? (
-          <p className="band-empty">No producers on any job yet.</p>
-        ) : (
-          <ul className="team-grid">
-            {loads.map((l) => (
-              <li key={l.id} className={`team-card tone-${l.tone}`}>
-                <div className="team-top">
-                  <strong>{l.name}</strong>
-                  <span className={`load-pill tone-${l.tone}`}>{l.verdict}</span>
-                </div>
-                <div className="team-viz">
-                  <span className="team-jobs-dots" aria-label={`${l.jobs.length} ${l.jobs.length === 1 ? "job" : "jobs"}`}>
-                    {l.jobs.map((j) => <i key={j.id} className={`health-${j.health}`} />)}
-                    <em className="notation">{l.jobs.length} {l.jobs.length === 1 ? "job" : "jobs"}</em>
+          <ul className="rag-list">
+            {ordered.map((j) => {
+              const top = topItems(j.items, ["now", "soon"])[0];
+              const next = j.dates[0];
+              return (
+                <li key={j.id} className={`rag-row health-${j.health}`}>
+                  <span className={`rag rag-${RAG[j.health].tone}`} title={RAG[j.health].hint}><i aria-hidden="true" /></span>
+                  <Link href={`/jobs/${j.id}`} className="rag-title">
+                    <strong>{j.title}</strong>
+                    <span className="notation faint">{j.number}</span>
+                  </Link>
+                  <MiniFlow status={j.status} />
+                  <span className="pf-faces" aria-label={j.producers.map((p) => p.name).join(", ") || "No producer"}>
+                    {j.producers.length ? j.producers.slice(0, 3).map((p) => <i key={p.id} title={p.name}>{initialsOf(p.name)}</i>) : <i className="empty" title="No producer">?</i>}
                   </span>
-                  <span className="team-shoot" aria-label={`${l.shootDays} shoot days`}>
-                    <span className="gl-meter"><i style={{ width: `${Math.min(100, (l.shootDays / 20) * 100)}%` }} /></span>
-                    <em className="notation">{l.shootDays} shoot {l.shootDays === 1 ? "day" : "days"}</em>
+                  <span className="rag-note">
+                    {top ? <Link href={`/jobs/${j.id}/${AREA_PATHS[top.area]}`}>{top.title}</Link> : next ? <>{next.title} <span className="faint">{formatWhen(next.starts_at, next.ends_at, next.all_day)}</span></> : <span className="faint">Nothing open</span>}
                   </span>
-                </div>
-                {l.clashes.length > 0 && (
-                  <ul className="team-clashes">
-                    {l.clashes.slice(0, 3).map((c) => (
-                      <li key={c.day}>
-                        {formatWhen(`${c.day}T12:00:00Z`, null, true)}: {c.a.title} and {c.b.title}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {l.jobs.length > 0 && (
-                  <ul className="team-jobs">
-                    {l.jobs.map((j) => (
-                      <li key={j.id}>
-                        <span className={`dot health-${j.health}`} title={HEALTH_LABELS[j.health]} aria-hidden="true" />
-                        <Link href={`/jobs/${j.id}`}>{j.title}</Link>
-                        <span className="faint small"> {STATUS_LABELS[j.status]}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
         )}
       </section>
@@ -194,35 +112,3 @@ const initialsOf = (name: string) =>
     .map((w) => w[0]?.toUpperCase())
     .join("");
 
-function JobCard({ job: j, items, dates = [] }: { job: PortfolioJob; items: CheckItem[]; dates?: PortfolioJob["dates"] }) {
-  const top = items[0];
-  const next = dates[0] ?? j.dates[0];
-  return (
-    <li className={`pf-card health-${j.health}`}>
-      <div className="pf-head">
-        <Link href={`/jobs/${j.id}`} className="pf-title">
-          <span className="notation">{j.number}</span>
-          <strong>{j.title}</strong>
-        </Link>
-        <span className="pf-faces" aria-label={j.producers.map((p) => p.name).join(", ") || "No producer"}>
-          {j.producers.length ? j.producers.slice(0, 3).map((p) => <i key={p.id} title={p.name}>{initialsOf(p.name)}</i>) : <i className="empty" title="No producer">?</i>}
-        </span>
-      </div>
-      <MiniFlow status={j.status} />
-      {j.summary && <p className="pf-summary">{j.summary}</p>}
-      {top && (
-        <Link href={`/jobs/${j.id}/${AREA_PATHS[top.area]}`} className="pf-top">
-          <span className={`pf-sev ${top.severity}`} aria-hidden="true" />
-          <span>{top.title}</span>
-          {items.length > 1 && <span className="notation faint">+{items.length - 1}</span>}
-          <ArrowRight size={14} aria-hidden="true" />
-        </Link>
-      )}
-      {next && (
-        <p className="pf-next">
-          <CalendarDays size={12} aria-hidden="true" /> {next.title} <span className="faint">{formatWhen(next.starts_at, next.ends_at, next.all_day)}</span>
-        </p>
-      )}
-    </li>
-  );
-}

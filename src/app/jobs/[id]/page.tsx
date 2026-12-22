@@ -1,7 +1,5 @@
 import { JobFlow } from "@/components/JobFlow";
 import { JobAssistantSection } from "@/components/JobAssistantSection";
-import { Studio } from "@/components/Studio";
-import { aiEnabled } from "@/lib/ai";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -46,7 +44,6 @@ import type {
   BuyoutRow,
   CostCategory,
   FileKind,
-  JobStatus,
   JobMemberRow,
   JobRow,
   PersonRow,
@@ -66,14 +63,6 @@ type Tone = "good" | "warn" | "bad" | "none";
 type Card = { href: string; icon: LucideIcon; label: string; value: string; sub?: string; tone?: Tone };
 
 // Taps to start a conversation in the studio, by stage.
-const STARTERS: Record<JobStatus, string[]> = {
-  briefing: ["Plan the timing back from air date", "What do bidders need from us?", "Draft the brief email to three companies"],
-  bidding: ["Compare the bids so far", "Chase the missing bids", "Is the shoot safe if it rains?"],
-  awarded: ["Write the recommendation for the client", "Add our agency fee", "Plan the PPM"],
-  in_production: ["What could slip this week?", "Plan the approval rounds", "Any add-ons to price?"],
-  delivered: ["What is left to wrap?", "Are all buyouts dated?", "Draft the final cost note"],
-  closed: ["Which buyouts renew soon?", "What did this job teach us?"],
-};
 
 const BRIEF_SHORT: Record<BriefKind, string> = {
   client_brief: "Client",
@@ -289,57 +278,19 @@ export default async function JobPage({
       {error && ERRORS[error] && <p className="notice error" role="alert">{ERRORS[error]}</p>}
 
 
-      {editable && aiEnabled() ? (
-        <>
-        <Studio
-          jobId={job.id}
-          status={job.status}
-          currency={job.currency}
-          starters={STARTERS[job.status]}
-          ndaMissing={bids.filter((b) => b.status !== "declined" && !b.nda_signed_on).map((b) => b.vendor)}
-          next={
-            step ? (
-              <div className="next-step studio-next">
-                <span className="label">Next</span>
-                <Link href={step.href}>
-                  {step.action}
-                  <ArrowRight size={14} aria-hidden="true" />
-                </Link>
-              </div>
-            ) : null
-          }
-        >
-          <JobAssistantSection supabase={supabase} jobId={job.id} profile={profile} editable={editable} />
-        </Studio>
-        </>
-      ) : (
-        <>
-          {editable && <JobAssistantSection supabase={supabase} jobId={job.id} profile={profile} editable={editable} />}
-          {step && (
-            <div className="next-step">
-              <span className="label">Next</span>
-              <span className="muted" style={{ flex: 1 }}>{step.text}</span>
-              <Link href={step.href}>
-                {step.action}
-                <ArrowRight size={14} aria-hidden="true" />
-              </Link>
-            </div>
-          )}
-          <div className="highlights">
-            {cards.map((c) => {
-              const Icon = c.icon;
-              return (
-                <Link key={c.label} href={c.href} className={`highlight tone-${c.tone ?? "none"}`}>
-                  <span className="highlight-label"><Icon size={14} strokeWidth={1.75} aria-hidden="true" /> {c.label}</span>
-                  <span className="highlight-value">{c.value}</span>
-                  {c.sub && <span className="highlight-sub">{c.sub}</span>}
-                </Link>
-              );
-            })}
-          </div>
-        </>
-      )}
 
+      <div className="job-grid">
+      <div className="job-col">
+      {step && (
+        <div className="next-step">
+          <span className="label">Next</span>
+          <span className="muted" style={{ flex: 1 }}>{step.text}</span>
+          <Link href={step.href}>
+            {step.action}
+            <ArrowRight size={14} aria-hidden="true" />
+          </Link>
+        </div>
+      )}
       <nav className="glance" aria-label="At a glance">
         {glance.cost && (
           <Link href={`${base}/bids#bottom-line`} className={`gl${glance.cost.over ? " tone-bad" : ""}`}>
@@ -385,7 +336,24 @@ export default async function JobPage({
           <span className="gl-sub">{missing.length ? `${missing.length} missing` : "All in"}</span>
         </Link>
       </nav>
+      {editable && <JobAssistantSection supabase={supabase} jobId={job.id} profile={profile} editable={editable} />}
+      {!editable && (
+          <div className="highlights">
+            {cards.map((c) => {
+              const Icon = c.icon;
+              return (
+                <Link key={c.label} href={c.href} className={`highlight tone-${c.tone ?? "none"}`}>
+                  <span className="highlight-label"><Icon size={14} strokeWidth={1.75} aria-hidden="true" /> {c.label}</span>
+                  <span className="highlight-value">{c.value}</span>
+                  {c.sub && <span className="highlight-sub">{c.sub}</span>}
+                </Link>
+              );
+            })}
+          </div>
+      )}
 
+      </div>
+      <aside className="job-rail">
       <section className="team-row" aria-labelledby="team-h">
         <h2 id="team-h" className="notation">Team</h2>
         <ul className="avatars">
@@ -441,6 +409,8 @@ export default async function JobPage({
             </form>
           </Accordion>
         )}
+      </div>
+      </aside>
       </div>
     </div>
   );

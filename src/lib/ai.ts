@@ -6,6 +6,7 @@ import { BUYOUT_SCAN_SYSTEM, buyoutScanPrompt, buyoutScanSchema, type BuyoutScan
 import { z } from "zod";
 import { ASK_SYSTEM, ASSISTANT_CHARACTER, JOB_CHECK_SYSTEM, type ChatTurn, type Usage } from "@/lib/assistant";
 import { STUDIO_TOOLS, studioSystem } from "@/lib/studio";
+
 import { jobCheckSchema, type CheckItem, type JobCheck } from "@/lib/job-checks";
 import { OVERVIEW_SYSTEM, overviewPrompt, type JobFacts } from "@/lib/overview";
 import { SUMMARY_SYSTEM, summaryPrompt, treatmentSummarySchema, type TreatmentSummary } from "@/lib/treatments";
@@ -285,16 +286,16 @@ export function askJob(dossier: string, turns: ChatTurn[], system: string = ASK_
   });
 }
 
-// The job studio: the same file, plus tools the assistant uses to propose
+// A studio conversation: the file, plus tools the assistant uses to propose
 // cards. The tools never run here: the stream ends at the first round of
-// calls and each call is shown to the producer to confirm.
-export function studioJob(dossier: string, turns: ChatTurn[], today: string) {
+// calls and each call is shown to the person to confirm.
+export function studioStream(dossier: string, turns: ChatTurn[], system: string, tools: readonly unknown[], tag = "job_file") {
   const messages: Anthropic.Beta.Messages.BetaMessageParam[] = turns.map((t, i) =>
     i === 0
       ? {
           role: "user",
           content: [
-            { type: "text", text: `<job_file>\n${dossier}\n</job_file>`, cache_control: { type: "ephemeral" } },
+            { type: "text", text: `<${tag}>\n${dossier}\n</${tag}>`, cache_control: { type: "ephemeral" } },
             { type: "text", text: t.content },
           ],
         }
@@ -306,9 +307,13 @@ export function studioJob(dossier: string, turns: ChatTurn[], today: string) {
     betas: ["server-side-fallback-2026-07-01"],
     fallbacks: "default",
     output_config: { effort: "low" },
-    system: [{ type: "text", text: studioSystem(ASSISTANT_CHARACTER, today), cache_control: { type: "ephemeral" } }],
-    tools: STUDIO_TOOLS as unknown as Anthropic.Beta.Messages.BetaTool[],
+    system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
+    tools: tools as unknown as Anthropic.Beta.Messages.BetaTool[],
     tool_choice: { type: "auto" },
     messages,
   });
+}
+
+export function studioJob(dossier: string, turns: ChatTurn[], today: string) {
+  return studioStream(dossier, turns, studioSystem(ASSISTANT_CHARACTER, today), STUDIO_TOOLS);
 }

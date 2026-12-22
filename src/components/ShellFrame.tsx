@@ -23,6 +23,7 @@ import {
  TrendingUp } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { CommandMenu, type MenuJob } from "./CommandMenu";
+import { ChatBar, type ChatSetup } from "./ChatBar";
 
 export type Crumb = { label: string; href?: string };
 
@@ -51,7 +52,8 @@ export function crumbsFor(pathname: string, jobs: MenuJob[]): { crumbs: Crumb[];
   const parts = pathname.split("/").filter(Boolean);
   if (parts[0] === "buyouts") return { crumbs: [{ label: "Buyouts" }] };
   if (parts[0] === "admin") return { crumbs: [{ label: "Admin" }] };
-  if (parts[0] === "overview" && parts[1] === "revenue") return { crumbs: [{ label: "Production overview", href: "/overview" }, { label: "Revenue" }] };
+  if (parts[0] === "overview" && parts[1] === "revenue") return { crumbs: [{ label: "Management" }, { label: "Revenue" }] };
+  if (parts[0] === "overview" && parts[1] === "team") return { crumbs: [{ label: "Management" }, { label: "Team" }] };
   if (parts[0] === "overview") return { crumbs: [{ label: "Production overview" }] };
   if (parts[0] !== "jobs") return { crumbs: [] };
   if (parts.length === 1) return { crumbs: [{ label: "Jobs" }] };
@@ -70,8 +72,10 @@ export function ShellFrame({
   isAdmin,
   isHead = false,
   jobs,
+  chat,
   children,
 }: {
+  chat?: ChatSetup;
   person: { name: string; email: string };
   isAdmin: boolean;
   isHead?: boolean;
@@ -82,17 +86,19 @@ export function ShellFrame({
   const { crumbs, jobId } = crumbsFor(pathname, jobs);
   const [navOpen, setNavOpen] = useState(false);
 
-  const workspace: NavItem[] = [
-    ...(isAdmin || isHead
-      ? [
-          { href: "/overview", label: "Production overview", icon: Gauge, exact: true },
-          { href: "/overview/revenue", label: "Revenue", icon: TrendingUp, exact: true },
-        ]
-      : []),
+  // New job always comes first; the rest is layered below it.
+  const production: NavItem[] = [
+    ...(isAdmin || isHead ? [{ href: "/overview", label: "Production overview", icon: Gauge, exact: true }] : []),
     { href: "/jobs", label: "Jobs", icon: Briefcase, exact: true },
-    { href: "/jobs/new", label: "New job", icon: Plus, exact: true },
     { href: "/buyouts", label: "Buyouts", icon: BadgeCheck, exact: true },
   ];
+  const management: NavItem[] =
+    isAdmin || isHead
+      ? [
+          { href: "/overview/team", label: "Team", icon: Users, exact: true },
+          { href: "/overview/revenue", label: "Revenue", icon: TrendingUp, exact: true },
+        ]
+      : [];
 
   // A job's sections, in the order the work happens.
   const thisJob: NavItem[] = jobId
@@ -139,10 +145,22 @@ export function ShellFrame({
           </button>
         </div>
 
+        <Link href="/jobs/new" className="nav-new" aria-current={pathname === "/jobs/new" ? "page" : undefined} onClick={() => setNavOpen(false)}>
+          <Plus size={18} strokeWidth={2.25} aria-hidden="true" />
+          New job
+        </Link>
+
         <div className="nav-group">
-          <div className="nav-label">Workspace</div>
-          {workspace.map(link)}
+          <div className="nav-label">Production</div>
+          {production.map(link)}
         </div>
+
+        {management.length > 0 && (
+          <div className="nav-group">
+            <div className="nav-label">Management</div>
+            {management.map(link)}
+          </div>
+        )}
 
         {thisJob.length > 0 && (
           <div className="nav-group">
@@ -189,6 +207,7 @@ export function ShellFrame({
           <CommandMenu jobs={jobs} />
         </header>
         <main className="content">{children}</main>
+        {chat && <ChatBar setup={chat} />}
       </div>
     </div>
   );
