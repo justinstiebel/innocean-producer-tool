@@ -126,8 +126,8 @@ export async function loadJobContext(supabase: Client, jobId: string, canSeeCost
       const parent = b.follows_bid_id ? allBids.find((x) => x.id === b.follows_bid_id)?.vendor : null;
       return [
         `### ${b.kind === "follow_up" ? `Follow-up bid from ${b.vendor} (adds to ${parent ?? "main bid"})` : `Bid from ${b.vendor}`}: ${b.status}`,
-        [b.director && `Director ${b.director}`, b.executive_producer && `EP ${b.executive_producer}`, b.received_on && `received ${b.received_on}`, b.file_id ? "bid document uploaded" : "no bid document", b.kind === "follow_up" ? null : b.nda_signed_on ? `NDA signed ${b.nda_signed_on}` : "NDA NOT signed"].filter(Boolean).join(", "),
-        ls.length ? ls.map((l) => `- ${COST_CATEGORY_LABELS[l.category]}: ${money(Number(l.amount_net))}${l.note ? ` (${l.note})` : ""}`).join("\n") : "- no figures entered",
+        [b.shoot_country && `shoots in ${b.shoot_country}`, b.shoot_days != null && `${Number(b.shoot_days)} shoot days`, b.director && `Director ${b.director}`, b.executive_producer && `EP ${b.executive_producer}`, b.received_on && `received ${b.received_on}`, b.file_id ? "bid document uploaded" : "no bid document", b.kind === "follow_up" ? null : b.nda_signed_on ? `NDA signed ${b.nda_signed_on}` : "NDA NOT signed"].filter(Boolean).join(", "),
+        ls.length ? ls.map((l) => `- ${COST_CATEGORY_LABELS[l.category]}: ${money(Number(l.amount_net))}${countText(l, (n) => money(n))}${l.note ? ` (${l.note})` : ""}`).join("\n") : "- no figures entered",
         b.notes ? `Notes: ${cut(b.notes, 1500)}` : null,
       ]
         .filter(Boolean)
@@ -138,24 +138,25 @@ export async function loadJobContext(supabase: Client, jobId: string, canSeeCost
     // company's bids on other jobs this person can see, line by line.
     const vendors = [...new Set(allBids.filter((b) => b.kind !== "follow_up").map((b) => b.vendor))].slice(0, 10);
     if (vendors.length) {
-      const { data: pastData } = await supabase.from("bids").select("id, job_id, vendor, status, received_on, created_at, currency, kind").neq("job_id", jobId).in("vendor", vendors).order("created_at", { ascending: false }).limit(40);
-      const past = (pastData ?? []) as Pick<BidRow, "id" | "job_id" | "vendor" | "status" | "received_on" | "created_at" | "currency" | "kind">[];
+      const { data: pastData } = await supabase.from("bids").select("id, job_id, vendor, status, received_on, created_at, currency, kind, shoot_country, shoot_days").neq("job_id", jobId).in("vendor", vendors).order("created_at", { ascending: false }).limit(40);
+      const past = (pastData ?? []) as Pick<BidRow, "id" | "job_id" | "vendor" | "status" | "received_on" | "created_at" | "currency" | "kind" | "shoot_country" | "shoot_days">[];
       if (past.length) {
         const [{ data: pastLines }, { data: pastJobs }] = await Promise.all([
-          supabase.from("bid_lines").select("bid_id, category, amount_net").in("bid_id", past.map((b) => b.id)),
+          supabase.from("bid_lines").select("bid_id, category, amount_net, unit, quantity").in("bid_id", past.map((b) => b.id)),
           supabase.from("jobs").select("id, job_number, title, created_at").in("id", [...new Set(past.map((b) => b.job_id))]),
         ]);
         const jobsById = new Map(((pastJobs ?? []) as Pick<JobRow, "id" | "job_number" | "title" | "created_at">[]).map((j) => [j.id, j]));
-        const linesOf = (id: string) => ((pastLines ?? []) as Pick<BidLineRow, "bid_id" | "category" | "amount_net">[]).filter((l) => l.bid_id === id);
+        const linesOf = (id: string) => ((pastLines ?? []) as Pick<BidLineRow, "bid_id" | "category" | "amount_net" | "unit" | "quantity">[]).filter((l) => l.bid_id === id);
         const text = past.map((b) => {
           const pj = jobsById.get(b.job_id);
           const year = (b.received_on ?? b.created_at).slice(0, 4);
-          const ls = linesOf(b.id).map((l) => `${COST_CATEGORY_LABELS[l.category]} ${formatMoney(Number(l.amount_net), b.currency)}`).join("; ");
-          return `- ${b.vendor}, ${year}, job ${pj?.job_number ?? "?"}${b.kind === "follow_up" ? " (follow-up)" : ""}, bid ${b.status}: ${ls || "no figures entered"}`;
+          const ls = linesOf(b.id).map((l) => `${COST_CATEGORY_LABELS[l.category]} ${formatMoney(Number(l.amount_net), b.currency)}${countText(l, (n) => formatMoney(n, b.currency))}`).join("; ");
+          const where = [b.shoot_country ? `shot in ${b.shoot_country}` : "country not recorded", b.shoot_days != null ? `${Number(b.shoot_days)} shoot days` : null].filter(Boolean).join(", ");
+          return `- ${b.vendor}, ${year}, job ${pj?.job_number ?? "?"}, ${where}${b.kind === "follow_up" ? " (follow-up)" : ""}, bid ${b.status}: ${ls || "no figures entered"}`;
         });
         out.push(
-          `## The same companies on other jobs (cost history only)
-Use only for like-for-like cost: same company, same cost line, over time. Never compare the creative or the treatments. Country and unit rates are not recorded, so say what was compared and that scope may differ; the creative may explain a difference.
+          `## Benchmarks: the same companies on other briefs (cost only)
+Other briefs are never compared with this one, only used as a benchmark. A fair benchmark needs the same company, the same country and the same unit (a day rate with a day rate, an item with an item); totals of different scope are not comparable. Everything is recorded, but use only what matches: when the country or the unit is missing or different, say it is not like for like rather than use it. Always name the benchmark's source (company, country, line, unit, job number, year). Never compare the creative or the treatments; the creative may explain a difference.
 ${text.join("\n")}`,
         );
       }
@@ -199,4 +200,13 @@ ${text.join("\n")}`,
 
 export function checksFor(ctx: JobContext) {
   return ruleChecks(ctx.rules);
+}
+
+// "12 days at 1.000 €" for a counted line; nothing for a flat one.
+function countText(l: Pick<BidLineRow, "amount_net" | "unit" | "quantity">, fmt: (n: number) => string): string {
+  if (!l.unit || l.unit === "flat") return "";
+  const q = l.quantity == null ? null : Number(l.quantity);
+  const names = { day: "days", week: "weeks", hour: "hours", item: "items" } as const;
+  if (!q) return `, counted in ${names[l.unit]}`;
+  return `, ${q} ${names[l.unit]} at ${fmt(Math.round((Number(l.amount_net) / q) * 100) / 100)} each`;
 }

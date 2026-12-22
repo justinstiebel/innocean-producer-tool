@@ -48,8 +48,8 @@ export default async function BidPage({
   if (!bidData) notFound();
   const bid = bidData as BidRow;
   const lines = Object.fromEntries(
-    ((lineData ?? []) as BidLineRow[]).map((l) => [l.category, { amount: Number(l.amount_net), note: l.note }]),
-  ) as Partial<Record<CostCategory, { amount: number; note: string | null }>>;
+    ((lineData ?? []) as BidLineRow[]).map((l) => [l.category, { amount: Number(l.amount_net), note: l.note, unit: l.unit, quantity: l.quantity == null ? null : Number(l.quantity) }]),
+  ) as Partial<Record<CostCategory, { amount: number; note: string | null; unit: BidLineRow["unit"]; quantity: number | null }>>;
   const files = ((fileData ?? []) as JobFileRow[]).map((f) => ({ id: f.id, name: f.name }));
   const editable = canEditJob(viewer);
   const mainBids = ((mainData ?? []) as { id: string; vendor: string }[]).map((b) => ({ id: b.id, name: b.vendor }));
