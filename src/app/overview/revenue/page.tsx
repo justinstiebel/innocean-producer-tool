@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { AlertTriangle, Trash2 } from "lucide-react";
 import { AddBookingForm, AddFreelancerForm, DaysWorkedForm } from "@/components/RevenueForms";
 import { deleteBooking } from "@/app/overview/revenue-actions";
+import { whatIfHref } from "@/lib/what-if/areas";
 import { requireUser } from "@/lib/session";
 import { todayIso } from "@/lib/buyouts";
 import { STATUS_LABELS, formatMoney, seesAllJobs } from "@/lib/domain";
@@ -145,7 +146,7 @@ export default async function RevenuePage() {
                 <tr key={j.id}>
                   <td>
                     <Link href={`/jobs/${j.id}/bids`}>{j.title}</Link>
-                    <span className="faint small"> {j.number}</span>
+                    <span className="faint small"> {j.number} · <Link href={whatIfHref(j.id, "margin")}>What if…</Link></span>
                     {r.note && <div className="faint small">{r.note}</div>}
                   </td>
                   <td>{STATUS_LABELS[j.status]}{r.booked ? "" : " (expected)"}</td>

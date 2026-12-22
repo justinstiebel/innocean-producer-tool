@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Import, MapPin, PencilLine, Plus, Send, Trash2, Users } from "lucide-react";
+import { CalendarDays, CalendarPlus, ChevronLeft, ChevronRight, Import, MapPin, PencilLine, Plus, Send, Shuffle, Trash2, Users } from "lucide-react";
 import { Accordion, Section } from "@/components/Section";
 import { ImportCalendarForm, TimingForm, type TimingDefaults } from "@/components/TimingForm";
 import { CalendarCreate } from "@/components/CalendarCreate";
 import { compareTimings } from "@/lib/timing-compare";
+import { whatIfHref } from "@/lib/what-if/areas";
 import { requireUser } from "@/lib/session";
 import { canEditJob, personName, seesAllJobs } from "@/lib/domain";
 import {
@@ -150,10 +151,16 @@ export default async function TimingsPage({
         <div className="spread">
           <h1>Timings</h1>
           {timings.length > 0 && (
-            <a className="button" href={icsHref} download>
-              <CalendarDays size={16} strokeWidth={1.75} aria-hidden="true" />
-              {who === "all" ? "Add all to my calendar" : "Add these to my calendar"}
-            </a>
+            <span className="row">
+              <Link className="button" href={whatIfHref(job.id, "timing")}>
+                <Shuffle size={16} strokeWidth={1.75} aria-hidden="true" />
+                What if…
+              </Link>
+              <a className="button" href={icsHref} download>
+                <CalendarDays size={16} strokeWidth={1.75} aria-hidden="true" />
+                {who === "all" ? "Add all to my calendar" : "Add these to my calendar"}
+              </a>
+            </span>
           )}
         </div>
         <div className="meta">

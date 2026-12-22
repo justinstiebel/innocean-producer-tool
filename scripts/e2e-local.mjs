@@ -546,6 +546,125 @@ let northUrl;
   await p.goto(jobUrl);
 }
 
+// What if: a page to play on. It moves bids between cities and dates in the
+// plan, and leaves the job exactly as it was.
+{
+  const jobId = new URL(jobUrl).pathname.split("/")[2];
+  const { data: maker } = await admin.from("jobs").select("created_by").eq("id", jobId).single();
+  const { data: wj, error: wjError } = await admin.from("jobs").insert({ job_number: jobNumber.replace(/^KSKBPE/, "WHATIF"), title: "What if film", currency: "EUR", created_by: maker.created_by }).select("id").single();
+  assert.ifError(wjError);
+  await admin.from("job_members").upsert({ job_id: wj.id, user_id: maker.created_by, role: "producer" }, { onConflict: "job_id,user_id" });
+  const crew = (director, gaffer, days) => [{ label: "Director", qty: 1, rate: director }, { label: "Gaffer", qty: days, rate: gaffer }];
+  const wiBids = [
+    ["Bright Films", "Barcelona", 50000, 600, 20000],
+    ["Salt Pictures", "Lisbon", 40000, 500, 28000],
+    ["Halden", "Ljubljana", 80000, 400, 16000],
+  ];
+  for (const [vendor, shoot_city, director, gaffer, travel] of wiBids) {
+    const { data: b, error } = await admin.from("bids").insert({ job_id: wj.id, vendor, shoot_city, shoot_days: 4, status: "received", currency: "EUR" }).select("id").single();
+    assert.ifError(error);
+    const detail = crew(director, gaffer, 4);
+    const { error: le } = await admin.from("bid_lines").insert([
+      { bid_id: b.id, job_id: wj.id, category: "crew", amount_net: director + gaffer * 4, detail },
+      { bid_id: b.id, job_id: wj.id, category: "travel", amount_net: travel, detail: [{ label: "Crew", qty: 1, rate: travel }] },
+    ]);
+    assert.ifError(le);
+  }
+  const day = (d, t = "10:00") => `${d}T${t}:00+01:00`;
+  await admin.from("timings").insert([
+    { job_id: wj.id, kind: "meeting", title: "PPM", starts_at: day("2027-01-29"), all_day: false },
+    { job_id: wj.id, kind: "shoot", title: "Shoot", starts_at: day("2027-02-11", "00:00"), ends_at: day("2027-02-14", "23:59"), all_day: true },
+    { job_id: wj.id, kind: "delivery", title: "Master delivery", starts_at: day("2027-03-19"), all_day: false },
+  ]);
+  const snapshot = async () => {
+    const tables = await Promise.all(["bids", "bid_lines", "timings"].map((t) => admin.from(t).select("*").eq("job_id", wj.id)));
+    return tables.flatMap((t) => (t.data ?? []).map((row) => JSON.stringify(row))).sort().join("\n");
+  };
+  const before = await snapshot();
+
+  await p.goto(`${APP}/jobs/${wj.id}/bids`);
+  await p.click('a:has-text("What if…")');
+  await p.waitForURL(/what-if\?of=bids/);
+  await p.waitForSelector("text=As they stand, Salt Pictures is lowest");
+  await p.click('button.wi-pick:has-text("Ljubljana")');
+  await p.waitForSelector("text=If everyone shot in Ljubljana, Salt Pictures would still be lowest");
+  // Director 50,000 stays; gaffer 4 x 400 and travel 16,000 come from Halden.
+  await p.waitForSelector('.wi-bar:has-text("Bright Films") >> text=€67,600');
+  await p.waitForSelector("text=Ljubljana figures come from Halden.");
+  assert.equal(await p.locator(".wi-bar .wi-assumed").count(), 0);
+  await p.click('button.wi-pick:text-is("2")');
+  await p.waitForSelector('.wi-bar:has-text("Bright Films") >> text=€8,800 assumed');
+  await p.click('button.wi-pick:has-text("Per hour")');
+  await p.click('button.wi-section:has-text("Crew")');
+  await shot(p, "20-what-if-bids");
+  ok("what if: every bid moves to one city at that city's figures, per hour, with assumptions marked");
+
+  await p.goto(`${APP}/jobs/${wj.id}/timings`);
+  await p.click('a:has-text("What if…")');
+  await p.waitForURL(/what-if\?of=timing/);
+  await p.click('button.wi-pick:has-text("Takes longer")');
+  await p.click('button.wi-pick:text-is("1")');
+  await p.waitForSelector("text=“Master delivery” moves from Fri 19 Mar to Mon 22 Mar");
+  await p.selectOption(".wi-sentence select", { label: "PPM (Fri 29 Jan)" });
+  await p.click('button.wi-pick:has-text("Starts later")');
+  await p.click('button.wi-pick:has-text("2 weeks")');
+  await p.locator('.wi-levers > label select').selectOption({ label: "Shoot (Thu 11 Feb)" });
+  await p.waitForSelector("text=you are 2 days short before “Shoot”");
+  await shot(p, "21-what-if-timing");
+  assert.equal(await snapshot(), before);
+  ok("what if: a slipped date shows what moves and what no longer fits; the job itself is unchanged");
+
+  // Usage: the renewal price in the terms is used as offered; new countries are assumed.
+  const offeredBy = (await admin.from("bids").select("id").eq("job_id", wj.id).eq("vendor", "Bright Films").single()).data;
+  const { error: rightsError } = await admin.from("buyout_proposals").insert([
+    { job_id: wj.id, bid_id: offeredBy.id, line: "Lead", kind: "actor", name: "Lead driver", media: ["tv", "online"], territories: "Germany, Austria", term_months: 12, fee: 12000, renewal_terms: "+12 months for 80% of the fee" },
+  ]);
+  assert.equal(rightsError, null);
+  const allTables = async () => JSON.stringify(await Promise.all(["jobs", "job_members", "bids", "bid_lines", "timings", "buyouts", "buyout_proposals", "agency_costs"].map(async (t) => (await admin.from(t).select("*").eq(t === "jobs" ? "id" : "job_id", wj.id)).data.map((r) => JSON.stringify(r)).sort())));
+  const beforeMore = await allTables();
+  await p.goto(`${APP}/jobs/${wj.id}/buyouts`);
+  await p.click('a:has-text("What if…")');
+  await p.waitForURL(/what-if\?of=usage/);
+  await p.click('button.wi-pick:has-text("A second year")');
+  await p.waitForSelector("text=Adding a second year would cost about €9,600.");
+  assert.equal(await p.locator(".wi-assumed").count(), 0);
+  await p.fill('input[placeholder="e.g. France, Poland"]', "France");
+  await p.waitForSelector("text=Adding a second year and France would cost about €15,600.");
+  await p.waitForSelector("text=€6,000 assumed");
+  await shot(p, "22-what-if-usage");
+  ok("what if: a second year uses the renewal price in the bid; a new country is worked out and marked assumed");
+
+  // Team and margin are for the Head of Production and admins.
+  assert.equal(await p.locator('.segmented-links a:has-text("Margin")').count(), 0);
+  await p.goto(`${APP}/jobs/${wj.id}/what-if?of=margin`);
+  await p.waitForSelector("text=As they stand");
+  assert.equal(await p.locator("text=The department").count(), 0);
+  const whoAmI = (await admin.from("profiles").select("id, is_head").eq("email", users.producer).single()).data;
+  await admin.from("profiles").update({ is_head: true }).eq("id", whoAmI.id);
+  await p.goto(`${APP}/jobs/${wj.id}/team`);
+  await p.click('a:has-text("What if…")');
+  await p.waitForURL(/what-if\?of=team/);
+  await p.fill('input[type="date"] >> nth=0', "2027-02-08");
+  await p.fill('input[type="date"] >> nth=1', "2027-02-19");
+  await p.waitForSelector("text=is away, 1 date needs someone else.");
+  await p.waitForSelector("text=Shoot (Thu 11 Feb)");
+  await shot(p, "23-what-if-team");
+  await p.click('.segmented-links a:has-text("Margin")');
+  await p.waitForSelector("text=As it stands, the department keeps €0");
+  await p.click('.wi-lever:has-text("Our markup") >> button:text-is("10%")');
+  await p.waitForSelector("text=/The department would keep €[1-9]/");
+  await shot(p, "24-what-if-margin");
+  await admin.from("profiles").update({ is_head: whoAmI.is_head }).eq("id", whoAmI.id);
+  assert.equal(await allTables(), beforeMore);
+  ok("what if: team and margin open for the Head of Production only; the job itself is unchanged");
+
+  const signedOut = await browser.newPage();
+  await signedOut.goto(`${APP}/jobs/${wj.id}/what-if`);
+  assert.match(signedOut.url(), /\/login/);
+  await signedOut.close();
+}
+
+
 // Phase 4: timings and calendar invites.
 {
   await p.goto(`${jobUrl}/timings`);

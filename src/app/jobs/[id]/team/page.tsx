@@ -1,8 +1,10 @@
 import { notFound } from "next/navigation";
-import { UserPlus, Users } from "lucide-react";
+import Link from "next/link";
+import { Shuffle, UserPlus, Users } from "lucide-react";
 import { AddMemberForm } from "@/components/AddMemberForm";
 import { Section } from "@/components/Section";
 import { RoleSelect } from "@/components/RoleSelect";
+import { whatIfHref } from "@/lib/what-if/areas";
 import { requireUser } from "@/lib/session";
 import { ROLE_HINTS, ROLE_LABELS, ROLES, canEditJob, initials, personName, seesAllJobs } from "@/lib/domain";
 import type { JobInviteRow, JobMemberRow, JobRow, PersonRow, ProfileRow } from "@/lib/database.types";
@@ -43,7 +45,15 @@ export default async function TeamPage({ params, searchParams }: { params: Promi
   return (
     <div className="stack-lg">
       <div className="page-head">
-        <h1>Team</h1>
+        <div className="spread">
+          <h1>Team</h1>
+          {seesAllJobs(profile) && (
+            <Link className="button" href={whatIfHref(job.id, "team")}>
+              <Shuffle size={16} strokeWidth={1.75} aria-hidden="true" />
+              What if…
+            </Link>
+          )}
+        </div>
         <div className="meta">
           <span>{job.job_number}</span>
           <span className="dot-sep">{members.length + invites.length} {members.length + invites.length === 1 ? "person" : "people"}</span>

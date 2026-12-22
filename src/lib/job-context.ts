@@ -4,10 +4,13 @@ import type { createClient } from "@/lib/supabase/server";
 import { BRIEF_KIND_LABELS, COST_CATEGORY_LABELS } from "@/lib/costs";
 import { STATUS_LABELS, ROLE_LABELS, formatMoney, personName } from "@/lib/domain";
 import { BUYOUT_KIND_LABELS, mediaText, todayIso } from "@/lib/buyouts";
-import { formatWhen } from "@/lib/timings";
+import { formatWhen, localDay } from "@/lib/timings";
 import { readSummary } from "@/lib/treatments";
 import { ruleChecks, type RuleInput } from "@/lib/job-checks";
 import { costsOf, rulesFor, type JobRows } from "@/lib/job-rules";
+import { whatIfText } from "@/lib/what-if/text";
+import { toWhatIfBid } from "@/lib/what-if/load";
+import { whatIfHref } from "@/lib/what-if/areas";
 import type {
   AgencyCostRow,
   AuditRow,
@@ -137,7 +140,7 @@ export async function loadJobContext(supabase: Client, jobId: string, canSeeCost
       const parent = b.follows_bid_id ? allBids.find((x) => x.id === b.follows_bid_id)?.vendor : null;
       return [
         `### ${b.kind === "follow_up" ? `Follow-up bid from ${b.vendor} (adds to ${parent ?? "main bid"})` : `Bid from ${b.vendor}`}: ${b.status}`,
-        [b.shoot_country && `shoots in ${b.shoot_country}`, b.shoot_days != null && `${Number(b.shoot_days)} shoot days`, b.director && `Director ${b.director}`, b.executive_producer && `EP ${b.executive_producer}`, b.received_on && `received ${b.received_on}`, b.file_id ? "bid document uploaded" : "no bid document", b.kind === "follow_up" ? null : b.nda_signed_on ? `NDA signed ${b.nda_signed_on}` : "NDA NOT signed"].filter(Boolean).join(", "),
+        [(b.shoot_city || b.shoot_country) && `shoots in ${[b.shoot_city, b.shoot_country].filter(Boolean).join(", ")}`, b.shoot_days != null && `${Number(b.shoot_days)} shoot days`, b.director && `Director ${b.director}`, b.executive_producer && `EP ${b.executive_producer}`, b.received_on && `received ${b.received_on}`, b.file_id ? "bid document uploaded" : "no bid document", b.kind === "follow_up" ? null : b.nda_signed_on ? `NDA signed ${b.nda_signed_on}` : "NDA NOT signed"].filter(Boolean).join(", "),
         ls.length ? ls.map((l) => `- ${COST_CATEGORY_LABELS[l.category]}: ${l.line_status === "excluded" ? "EXCLUDED by the vendor" : l.line_status === "separate" ? "QUOTED SEPARATELY, not in this total" : `${money(Number(l.amount_net))}${countText(l, (n) => money(n))}`}${l.note ? ` (${l.note})` : ""}${l.detail?.length ? `\n${l.detail.map((d) => `    · ${d.label}: ${d.qty} × ${money(d.rate)}`).join("\n")}` : ""}`).join("\n") : "- no figures entered",
         [b.offer_valid_until && `offer valid until ${b.offer_valid_until}`, b.discount_net != null && `discount ${money(Number(b.discount_net))}`, b.weather_day_net != null ? `weather day ${money(Number(b.weather_day_net))}` : "weather day not quoted", b.payment_terms && `payment: ${cut(b.payment_terms, 300)}`].filter(Boolean).join(", "),
         b.exclusions ? `Not included: ${cut(b.exclusions, 800)}` : null,
@@ -176,6 +179,9 @@ ${text.join("\n")}`,
     }
     const flagText = cmp.bids.flatMap((s) => s.flags.map((f) => `- ${s.vendor}: ${f.text}`));
     if (flagText.length) out.push(`## Calculated checks on the bids\n${flagText.join("\n")}`);
+    const comparable = allBids.filter((b) => b.kind !== "follow_up" && b.status !== "declined" && b.currency === job.currency).map((b) => toWhatIfBid(b, lineRows));
+    const played = whatIfText(comparable, (n) => money(Math.round(n)), whatIfHref(jobId, "bids"));
+    if (played) out.push(played);
     out.push(
       `## Bottom line\nAgency own costs: ${money(agency)} (${costRows.map((c) => `${c.label} ${money(Number(c.amount_net))}`).join(", ") || "none"})\n` +
         (currentCost != null ? `Approved bid + follow-ups + agency costs: ${money(currentCost)}` : "No bid approved yet."),
@@ -191,9 +197,9 @@ ${text.join("\n")}`,
   out.push(
     `## Timings (Berlin time)\n${
       timingRows
-        .map((t) => `- ${t.starts_at.slice(0, 10)} ${formatWhen(t.starts_at, t.ends_at, t.all_day)}: [${t.kind}] ${t.title}${t.location ? ` @ ${t.location}` : ""}${t.source ? ` (from ${t.source})` : ""}${t.notes ? ` – ${cut(t.notes, 200)}` : ""}`)
+        .map((t) => `- ${localDay(t.starts_at)} ${formatWhen(t.starts_at, t.ends_at, t.all_day)}: [${t.kind}] ${t.title}${t.location ? ` @ ${t.location}` : ""}${t.source ? ` (from ${t.source})` : ""}${t.notes ? ` – ${cut(t.notes, 200)}` : ""}`)
         .join("\n") || "Nothing planned yet."
-    }`,
+    }${timingRows.length ? `\nFor "what if this date slips" questions, link to ${whatIfHref(jobId, "timing")}: it moves the later dates and shows what no longer fits, without changing the plan.` : ""}`,
   );
 
   if (canSeeCosts) {
