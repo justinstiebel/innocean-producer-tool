@@ -8,6 +8,7 @@ import { requireUser } from "@/lib/session";
 import { canAddBrief, formatDateTime, personName, seesAllJobs } from "@/lib/domain";
 import { BRIEF_KINDS, BRIEF_KIND_HINTS, BRIEF_KIND_LABELS } from "@/lib/costs";
 import { briefBlocks } from "@/lib/briefs";
+import { productionBriefTemplate } from "@/lib/brief-template";
 import { aiEnabled } from "@/lib/ai";
 import type { BriefKind, BriefRow, JobFileRow, JobRow, ProfileRow } from "@/lib/database.types";
 
@@ -53,6 +54,21 @@ export default async function BriefsPage({ params }: { params: Promise<{ id: str
   const authorIds = [...new Set(briefs.map((b) => b.created_by).filter(Boolean) as string[])];
   const { data: peopleData } = authorIds.length ? await supabase.from("profiles").select("*").in("id", authorIds) : { data: [] };
   const names = new Map(((peopleData ?? []) as ProfileRow[]).map((p) => [p.id, personName(p)]));
+
+  // The template starts with the job's own header and team filled in.
+  const needsTemplate = !briefs.some((b) => b.kind === "production_brief") && canAddBrief(viewer, "production_brief");
+  let template = "";
+  if (needsTemplate) {
+    const { data: members } = await supabase.from("job_members").select("user_id, role").eq("job_id", id);
+    const ids = (members ?? []).map((m) => m.user_id as string);
+    const { data: people } = ids.length ? await supabase.from("people").select("user_id, full_name").in("user_id", ids) : { data: [] };
+    const nameOf = new Map((people ?? []).map((p) => [p.user_id as string, p.full_name as string]));
+    const ROLE: Record<string, string> = { producer: "Producer", creative: "Creative", account: "Account" };
+    const team = (members ?? [])
+      .filter((m) => m.role !== "viewer" && nameOf.get(m.user_id as string))
+      .map((m) => ({ name: nameOf.get(m.user_id as string)!, role: ROLE[m.role as string] ?? "Team" }));
+    template = productionBriefTemplate(job, team);
+  }
 
   const byline = (b: BriefRow) => (
     <>
@@ -122,9 +138,15 @@ export default async function BriefsPage({ params }: { params: Promise<{ id: str
               {may && (
                 <div className="inset stack-sm">
                   <BriefUpload jobId={job.id} kind={kind} isFirst={!latest} aiOn={aiOn} />
-                  <Accordion icon={PencilLine} title={latest?.body ? "Correct the text" : "Type or paste the text instead"}>
-                    <BriefForm jobId={job.id} kind={kind} current={latest?.body ?? ""} fileId={latest?.file_id} isFirst={!latest} />
-                  </Accordion>
+                  {kind === "production_brief" && !latest ? (
+                    <Accordion icon={PencilLine} title="Start from the INNOCEAN template" summary="header filled in">
+                      <BriefForm jobId={job.id} kind={kind} current={template} isFirst />
+                    </Accordion>
+                  ) : (
+                    <Accordion icon={PencilLine} title={latest?.body ? "Correct the text" : "Type or paste the text instead"}>
+                      <BriefForm jobId={job.id} kind={kind} current={latest?.body ?? ""} fileId={latest?.file_id} isFirst={!latest} />
+                    </Accordion>
+                  )}
                 </div>
               )}
 

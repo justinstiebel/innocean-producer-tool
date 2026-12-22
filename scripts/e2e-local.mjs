@@ -318,6 +318,12 @@ ok("producer's read shows checks, dismisses a point, and honours the noise level
   await p.goto(jobUrl);
   await p.waitForSelector(".next-step >> text=Write the production brief");
   ok("briefs are uploaded and versioned, with readable text; the next step moves on to the production brief");
+  await p.goto(`${jobUrl}/briefs`);
+  await p.click('section#production_brief summary:has-text("Start from the INNOCEAN template")');
+  const tpl = await p.inputValue('section#production_brief textarea[name="body"]');
+  assert.ok(tpl.includes("- Job number: ") && tpl.includes("# 11. Usage rights"), "template has header and numbered notes");
+  await p.goto(jobUrl);
+  ok("the production brief can start from the INNOCEAN template with the job's header filled in");
 }
 
 // Phase 2: bids, comparison, flags, agency costs, bottom line.
