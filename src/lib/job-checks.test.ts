@@ -36,10 +36,24 @@ describe("ruleChecks", () => {
     expect(covered.find((i) => i.key.startsWith("weather"))).toBeUndefined();
   });
 
-  it("calls out cost over budget as a now item and makes the job stuck with a second one", () => {
+  it("calls out cost over budget; two blockers need attention, not stuck", () => {
     const items = ruleChecks({ ...base, currentCost: 260000, producers: 0 });
     expect(items.map((i) => i.key)).toEqual(expect.arrayContaining(["over-budget", "no-producer"]));
-    expect(healthOf(items)).toBe("stuck");
+    expect(items.find((i) => i.key === "over-budget")?.severity).toBe("now");
+    expect(healthOf(items)).toBe("attention");
+  });
+
+  it("treats a first high bid as normal flow while the others are still out", () => {
+    const items = ruleChecks({
+      ...base,
+      status: "bidding",
+      awarded: false,
+      currentCost: 260000,
+      mainBids: [{ vendor: "A", status: "received", total: 260000, hasFile: true }],
+    });
+    const over = items.find((i) => i.key === "over-budget");
+    expect(over?.severity).toBe("soon");
+    expect(over?.detail).toContain("wait for the other bids");
   });
 
   it("counts missing bids against the bidding mode", () => {

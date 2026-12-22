@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, CalendarDays, Sparkles, Users } from "lucide-react";
+import { ArrowRight, CalendarDays, Users } from "lucide-react";
 import { AskPortfolio } from "@/components/AskJob";
 import { RefreshSummaries } from "@/components/RefreshSummaries";
 import { requireUser } from "@/lib/session";
 import { aiEnabled } from "@/lib/ai";
 import { todayIso } from "@/lib/buyouts";
-import { STATUS_LABELS, formatDateTime, seesAllJobs } from "@/lib/domain";
-import { AREA_PATHS, HEALTH_LABELS, ROLE_LABELS, type CheckItem } from "@/lib/job-checks";
+import { STATUSES, STATUS_LABELS, formatDateTime, seesAllJobs } from "@/lib/domain";
+import { AREA_PATHS, HEALTH_LABELS, type CheckItem } from "@/lib/job-checks";
 import { loadPortfolio } from "@/lib/overview-data";
 import { headline, sortPortfolio, teamLoad, topItems, type PortfolioJob } from "@/lib/portfolio";
 import { formatWhen } from "@/lib/timings";
@@ -61,6 +61,8 @@ export default async function OverviewPage() {
         </a>
       </nav>
 
+      {aiOn && <AskPortfolio />}
+
       <section id="now" aria-labelledby="now-h" className="portfolio-band">
         <h2 id="now-h" className="band-title tone-bad">Needs you now</h2>
         {sorted.now.length === 0 ? (
@@ -76,7 +78,7 @@ export default async function OverviewPage() {
 
       <section id="coming" aria-labelledby="coming-h" className="portfolio-band">
         <h2 id="coming-h" className="band-title tone-warn">Coming down the road</h2>
-        <p className="band-sub">Not urgent yet. Worth a word with the producer in the next two to six weeks.</p>
+        <p className="band-sub notation">2 to 6 weeks out</p>
         {sorted.coming.length === 0 ? (
           <p className="band-empty">Nothing on the horizon.</p>
         ) : (
@@ -121,7 +123,7 @@ export default async function OverviewPage() {
         <h2 id="team-h" className="band-title">
           <Users size={14} aria-hidden="true" /> Team
         </h2>
-        <p className="band-sub">Active jobs and shoot days in the next six weeks, per producer.</p>
+        <p className="band-sub notation">Next six weeks</p>
         {loads.length === 0 ? (
           <p className="band-empty">No producers on any job yet.</p>
         ) : (
@@ -132,14 +134,15 @@ export default async function OverviewPage() {
                   <strong>{l.name}</strong>
                   <span className={`load-pill tone-${l.tone}`}>{l.verdict}</span>
                 </div>
-                <div className="team-numbers">
-                  <span>
-                    <b>{l.jobs.length}</b> {l.jobs.length === 1 ? "job" : "jobs"}
+                <div className="team-viz">
+                  <span className="team-jobs-dots" aria-label={`${l.jobs.length} ${l.jobs.length === 1 ? "job" : "jobs"}`}>
+                    {l.jobs.map((j) => <i key={j.id} className={`health-${j.health}`} />)}
+                    <em className="notation">{l.jobs.length} {l.jobs.length === 1 ? "job" : "jobs"}</em>
                   </span>
-                  <span>
-                    <b>{l.shootDays}</b> shoot {l.shootDays === 1 ? "day" : "days"}
+                  <span className="team-shoot" aria-label={`${l.shootDays} shoot days`}>
+                    <span className="gl-meter"><i style={{ width: `${Math.min(100, (l.shootDays / 20) * 100)}%` }} /></span>
+                    <em className="notation">{l.shootDays} shoot {l.shootDays === 1 ? "day" : "days"}</em>
                   </span>
-                  {l.nextShoot && <span className="faint">next shoot {formatWhen(`${l.nextShoot}T12:00:00Z`, null, true)}</span>}
                 </div>
                 {l.clashes.length > 0 && (
                   <ul className="team-clashes">
@@ -156,7 +159,7 @@ export default async function OverviewPage() {
                       <li key={j.id}>
                         <span className={`dot health-${j.health}`} title={HEALTH_LABELS[j.health]} aria-hidden="true" />
                         <Link href={`/jobs/${j.id}`}>{j.title}</Link>
-                        <span className="faint small"> {STATUS_LABELS[j.status]} · {HEALTH_LABELS[j.health]}</span>
+                        <span className="faint small"> {STATUS_LABELS[j.status]}</span>
                       </li>
                     ))}
                   </ul>
@@ -167,45 +170,57 @@ export default async function OverviewPage() {
         )}
       </section>
 
-      {aiOn && <AskPortfolio />}
     </div>
   );
 }
 
+function MiniFlow({ status }: { status: PortfolioJob["status"] }) {
+  const at = STATUSES.indexOf(status);
+  return (
+    <span className="mini-flow" aria-label={`Stage: ${STATUS_LABELS[status]}`}>
+      {STATUSES.map((s, i) => (
+        <i key={s} className={i < at ? "done" : i === at ? "now" : undefined} />
+      ))}
+      <em className="notation">{STATUS_LABELS[status]}</em>
+    </span>
+  );
+}
+
+const initialsOf = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]?.toUpperCase())
+    .join("");
+
 function JobCard({ job: j, items, dates = [] }: { job: PortfolioJob; items: CheckItem[]; dates?: PortfolioJob["dates"] }) {
+  const top = items[0];
+  const next = dates[0] ?? j.dates[0];
   return (
     <li className={`pf-card health-${j.health}`}>
       <div className="pf-head">
         <Link href={`/jobs/${j.id}`} className="pf-title">
-          <span className="faint small">{j.number}</span>
+          <span className="notation">{j.number}</span>
           <strong>{j.title}</strong>
         </Link>
-        <span className={`health-pill ${j.health}`}>{HEALTH_LABELS[j.health]}</span>
+        <span className="pf-faces" aria-label={j.producers.map((p) => p.name).join(", ") || "No producer"}>
+          {j.producers.length ? j.producers.slice(0, 3).map((p) => <i key={p.id} title={p.name}>{initialsOf(p.name)}</i>) : <i className="empty" title="No producer">?</i>}
+        </span>
       </div>
-      <div className="pf-meta small muted">
-        <span>{STATUS_LABELS[j.status]}</span>
-        <span>{j.producers.map((p) => p.name).join(", ") || "No producer"}</span>
-        {j.client && <span>{j.client}</span>}
-      </div>
-      {j.summary && (
-        <p className="pf-summary">
-          <Sparkles size={12} aria-hidden="true" /> {j.summary}
-        </p>
+      <MiniFlow status={j.status} />
+      {j.summary && <p className="pf-summary">{j.summary}</p>}
+      {top && (
+        <Link href={`/jobs/${j.id}/${AREA_PATHS[top.area]}`} className="pf-top">
+          <span className={`pf-sev ${top.severity}`} aria-hidden="true" />
+          <span>{top.title}</span>
+          {items.length > 1 && <span className="notation faint">+{items.length - 1}</span>}
+          <ArrowRight size={14} aria-hidden="true" />
+        </Link>
       )}
-      <ul className="pf-items">
-        {items.map((i) => (
-          <li key={i.key}>
-            <span className={`role-chip role-${i.role}`}>{ROLE_LABELS[i.role]}</span>
-            <strong>{i.title}</strong>
-            <Link href={`/jobs/${j.id}/${AREA_PATHS[i.area]}`} className="check-action">
-              {i.action} <ArrowRight size={12} aria-hidden="true" />
-            </Link>
-          </li>
-        ))}
-      </ul>
-      {dates.length > 0 && (
-        <p className="pf-dates small muted">
-          <CalendarDays size={12} aria-hidden="true" /> {dates.map((d) => `${d.title}, ${formatWhen(d.starts_at, d.ends_at, d.all_day)}`).join(" · ")}
+      {next && (
+        <p className="pf-next">
+          <CalendarDays size={12} aria-hidden="true" /> {next.title} <span className="faint">{formatWhen(next.starts_at, next.ends_at, next.all_day)}</span>
         </p>
       )}
     </li>

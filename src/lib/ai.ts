@@ -4,7 +4,8 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { BRIEF_TEXT_SYSTEM, briefTextPrompt } from "@/lib/briefs";
 import { BUYOUT_SCAN_SYSTEM, buyoutScanPrompt, buyoutScanSchema, type BuyoutScan, type ScanInput } from "@/lib/buyout-scan";
 import { z } from "zod";
-import { ASK_SYSTEM, JOB_CHECK_SYSTEM, type ChatTurn, type Usage } from "@/lib/assistant";
+import { ASK_SYSTEM, ASSISTANT_CHARACTER, JOB_CHECK_SYSTEM, type ChatTurn, type Usage } from "@/lib/assistant";
+import { STUDIO_TOOLS, studioSystem } from "@/lib/studio";
 import { jobCheckSchema, type CheckItem, type JobCheck } from "@/lib/job-checks";
 import { OVERVIEW_SYSTEM, overviewPrompt, type JobFacts } from "@/lib/overview";
 import { SUMMARY_SYSTEM, summaryPrompt, treatmentSummarySchema, type TreatmentSummary } from "@/lib/treatments";
@@ -280,6 +281,34 @@ export function askJob(dossier: string, turns: ChatTurn[], system: string = ASK_
     fallbacks: "default",
     output_config: { effort: "low" },
     system: [{ type: "text", text: system }],
+    messages,
+  });
+}
+
+// The job studio: the same file, plus tools the assistant uses to propose
+// cards. The tools never run here: the stream ends at the first round of
+// calls and each call is shown to the producer to confirm.
+export function studioJob(dossier: string, turns: ChatTurn[], today: string) {
+  const messages: Anthropic.Beta.Messages.BetaMessageParam[] = turns.map((t, i) =>
+    i === 0
+      ? {
+          role: "user",
+          content: [
+            { type: "text", text: `<job_file>\n${dossier}\n</job_file>`, cache_control: { type: "ephemeral" } },
+            { type: "text", text: t.content },
+          ],
+        }
+      : { role: t.role, content: t.content },
+  );
+  return anthropic().beta.messages.stream({
+    model: MODEL,
+    max_tokens: 6000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    output_config: { effort: "low" },
+    system: [{ type: "text", text: studioSystem(ASSISTANT_CHARACTER, today), cache_control: { type: "ephemeral" } }],
+    tools: STUDIO_TOOLS as unknown as Anthropic.Beta.Messages.BetaTool[],
+    tool_choice: { type: "auto" },
     messages,
   });
 }

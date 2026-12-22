@@ -1,5 +1,7 @@
 import { JobFlow } from "@/components/JobFlow";
 import { JobAssistantSection } from "@/components/JobAssistantSection";
+import { Studio } from "@/components/Studio";
+import { aiEnabled } from "@/lib/ai";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -44,6 +46,7 @@ import type {
   BuyoutRow,
   CostCategory,
   FileKind,
+  JobStatus,
   JobMemberRow,
   JobRow,
   PersonRow,
@@ -61,6 +64,16 @@ const ERRORS: Record<string, string> = {
 
 type Tone = "good" | "warn" | "bad" | "none";
 type Card = { href: string; icon: LucideIcon; label: string; value: string; sub?: string; tone?: Tone };
+
+// Taps to start a conversation in the studio, by stage.
+const STARTERS: Record<JobStatus, string[]> = {
+  briefing: ["Plan the timing back from air date", "What do bidders need from us?", "Draft the brief email to three companies"],
+  bidding: ["Compare the bids so far", "Chase the missing bids", "Is the shoot safe if it rains?"],
+  awarded: ["Write the recommendation for the client", "Add our agency fee", "Plan the PPM"],
+  in_production: ["What could slip this week?", "Plan the approval rounds", "Any add-ons to price?"],
+  delivered: ["What is left to wrap?", "Are all buyouts dated?", "Draft the final cost note"],
+  closed: ["Which buyouts renew soon?", "What did this job teach us?"],
+};
 
 const BRIEF_SHORT: Record<BriefKind, string> = {
   client_brief: "Client",
@@ -157,6 +170,14 @@ export default async function JobPage({
   const money = (n: number | null) => formatMoney(n, job.currency);
   const base = `/jobs/${job.id}`;
 
+  // ---- Glance: four visual tiles ------------------------------------------
+  const glance = {
+    cost: null as null | { total: number; budget: number | null; over: boolean },
+    bids: { wanted: job.bidding_mode === "triple" ? 3 : 1, received: 0, awarded: null as string | null },
+    next: next ? { title: next.title, days: Math.max(0, Math.round((Date.parse(next.starts_at) - Date.parse(now)) / 86_400_000)), when: formatWhen(next.starts_at, next.ends_at, next.all_day) } : null,
+    briefs: { creative: false, production: false },
+  };
+
   // ---- Highlights: one card per area, only what needs attention ----------
   const cards: Card[] = [];
 
@@ -171,6 +192,7 @@ export default async function JobPage({
     }));
     const summaries = compareBids(inputs, { budgetTarget: job.budget_target_net }).bids.filter((s) => s.total > 0);
     const line = bottomLine(summaries, agencyCosts.map((c) => Number(c.amount_net)), job.budget_target_net);
+    glance.cost = { total: line?.total ?? 0, budget: job.budget_target_net, over: line?.difference != null && line.difference < 0 };
     if (line) {
       const over = line.difference != null && line.difference < 0;
       cards.push({
@@ -191,6 +213,8 @@ export default async function JobPage({
     const awarded = bids.find((b) => b.status === "awarded");
     const received = bids.filter((b) => b.status !== "invited" && b.status !== "declined").length;
     const waiting = bids.filter((b) => b.status === "invited").length;
+    glance.bids.received = received;
+    glance.bids.awarded = awarded?.vendor ?? null;
     cards.push({
       href: `${base}/bids`,
       icon: ReceiptText,
@@ -213,6 +237,7 @@ export default async function JobPage({
   const latest = new Map<BriefKind, number>();
   briefs.forEach((b) => latest.set(b.kind, Math.max(latest.get(b.kind) ?? 0, b.version)));
   const missing = (["creative_brief", "production_brief"] as BriefKind[]).filter((k) => !latest.has(k));
+  glance.briefs = { creative: latest.has("creative_brief"), production: latest.has("production_brief") };
   cards.push({
     href: `${base}/briefs`,
     icon: ClipboardList,
@@ -261,84 +286,121 @@ export default async function JobPage({
 
       <JobFlow jobId={job.id} status={job.status} editable={editable} />
 
-      {editable && <JobAssistantSection supabase={supabase} jobId={job.id} profile={profile} editable={editable} />}
-
       {error && ERRORS[error] && <p className="notice error" role="alert">{ERRORS[error]}</p>}
 
-      {step && (
-        <div className="next-step">
-          <span className="label">Next</span>
-          <span className="muted" style={{ flex: 1 }}>{step.text}</span>
-          <Link href={step.href}>
-            {step.action}
-            <ArrowRight size={14} aria-hidden="true" />
-          </Link>
-        </div>
-      )}
 
-      <div className="highlights">
-        {cards.map((c) => {
-          const Icon = c.icon;
-          return (
-            <Link key={c.label} href={c.href} className={`highlight tone-${c.tone ?? "none"}`}>
-              <span className="highlight-label"><Icon size={14} strokeWidth={1.75} aria-hidden="true" /> {c.label}</span>
-              <span className="highlight-value">{c.value}</span>
-              {c.sub && <span className="highlight-sub">{c.sub}</span>}
-            </Link>
-          );
-        })}
-      </div>
-
-      <div className="overview-grid">
-        <section className="panel" aria-labelledby="team-h">
-          <div className="panel-head">
-            <h2 id="team-h">Team</h2>
-            <Link href={`${base}/team`} className="small">{editable ? "Manage" : "See all"}</Link>
-          </div>
-          <ul className="team-strip">
-            {members.slice(0, 8).map((m) => {
-              const p = people.get(m.user_id);
+      {editable && aiEnabled() ? (
+        <>
+        <Studio
+          jobId={job.id}
+          status={job.status}
+          currency={job.currency}
+          starters={STARTERS[job.status]}
+          next={
+            step ? (
+              <div className="next-step studio-next">
+                <span className="label">Next</span>
+                <Link href={step.href}>
+                  {step.action}
+                  <ArrowRight size={14} aria-hidden="true" />
+                </Link>
+              </div>
+            ) : null
+          }
+        >
+          <JobAssistantSection supabase={supabase} jobId={job.id} profile={profile} editable={editable} />
+        </Studio>
+        </>
+      ) : (
+        <>
+          {editable && <JobAssistantSection supabase={supabase} jobId={job.id} profile={profile} editable={editable} />}
+          {step && (
+            <div className="next-step">
+              <span className="label">Next</span>
+              <span className="muted" style={{ flex: 1 }}>{step.text}</span>
+              <Link href={step.href}>
+                {step.action}
+                <ArrowRight size={14} aria-hidden="true" />
+              </Link>
+            </div>
+          )}
+          <div className="highlights">
+            {cards.map((c) => {
+              const Icon = c.icon;
               return (
-                <li key={m.user_id}>
-                  <span className="avatar" aria-hidden="true">{initials(p)}</span>
-                  <span className="person-name">
-                    <strong>{personName(p)}</strong>
-                    <span>{ROLE_LABELS[m.role]}{saved.get(m.user_id)?.title ? ` · ${saved.get(m.user_id)!.title}` : ""}</span>
-                  </span>
-                </li>
+                <Link key={c.label} href={c.href} className={`highlight tone-${c.tone ?? "none"}`}>
+                  <span className="highlight-label"><Icon size={14} strokeWidth={1.75} aria-hidden="true" /> {c.label}</span>
+                  <span className="highlight-value">{c.value}</span>
+                  {c.sub && <span className="highlight-sub">{c.sub}</span>}
+                </Link>
               );
             })}
-          </ul>
-          {(members.length > 8 || (inviteCount ?? 0) > 0) && (
-            <p className="faint small panel-foot">
-              {members.length > 8 && `+${members.length - 8} more. `}
-              {(inviteCount ?? 0) > 0 && `${inviteCount} invited, not signed in yet.`}
-            </p>
-          )}
-        </section>
-
-        <section className="panel" aria-labelledby="activity-h">
-          <div className="panel-head">
-            <h2 id="activity-h">Latest changes</h2>
-            <Link href={`${base}/files`} className="small">Files ({fileKinds.length})</Link>
           </div>
-          {audit.length === 0 ? (
-            <p className="muted small panel-foot">Nothing yet.</p>
-          ) : (
-            <ul className="activity compact">
-              {audit.slice(0, 6).map((a) => (
-                <li key={a.id}>
-                  <time dateTime={a.created_at}>{formatDateTime(a.created_at)}</time>
-                  <span>
-                    <strong style={{ fontWeight: 500 }}>{a.actor ? names[a.actor] ?? "Someone" : "System"}</strong>{" "}
-                    {describeAudit(a, names)}
-                  </span>
-                </li>
+        </>
+      )}
+
+      <nav className="glance" aria-label="At a glance">
+        {glance.cost && (
+          <Link href={`${base}/bids#bottom-line`} className={`gl${glance.cost.over ? " tone-bad" : ""}`}>
+            <span className="notation">Cost</span>
+            <strong className="gl-figure">{glance.cost.total ? money(glance.cost.total) : "–"}</strong>
+            <span className="gl-meter" aria-hidden="true">
+              <i style={{ width: `${glance.cost.budget ? Math.min(100, (glance.cost.total / glance.cost.budget) * 100) : 0}%` }} />
+            </span>
+            <span className="gl-sub">{glance.cost.budget ? `of ${money(glance.cost.budget)}` : "No budget set"}</span>
+          </Link>
+        )}
+        {costs && (
+          <Link href={`${base}/bids`} className="gl">
+            <span className="notation">Bids</span>
+            <span className="gl-dots" aria-label={`${glance.bids.received} of ${glance.bids.wanted} bids in`}>
+              {Array.from({ length: Math.max(glance.bids.wanted, glance.bids.received) }, (_, i) => (
+                <i key={i} className={i < glance.bids.received ? "on" : undefined} />
               ))}
-            </ul>
+            </span>
+            <span className="gl-sub">{glance.bids.awarded ? `${glance.bids.awarded} approved` : `${glance.bids.received} of ${glance.bids.wanted} in`}</span>
+          </Link>
+        )}
+        <Link href={`${base}/timings`} className="gl">
+          <span className="notation">Next</span>
+          {glance.next ? (
+            <>
+              <strong className="gl-figure">{glance.next.days === 0 ? "Today" : <>{glance.next.days}<small>{glance.next.days === 1 ? " day" : " days"}</small></>}</strong>
+              <span className="gl-sub" title={glance.next.when}>{glance.next.title}</span>
+            </>
+          ) : (
+            <>
+              <strong className="gl-figure">–</strong>
+              <span className="gl-sub">No dates yet</span>
+            </>
           )}
-        </section>
-      </div>
+        </Link>
+        <Link href={`${base}/briefs`} className="gl">
+          <span className="notation">Briefs</span>
+          <span className="gl-briefs" aria-label={`Creative brief ${glance.briefs.creative ? "in" : "missing"}, production brief ${glance.briefs.production ? "in" : "missing"}`}>
+            <i className={glance.briefs.creative ? "on" : undefined}>C</i>
+            <i className={glance.briefs.production ? "on" : undefined}>P</i>
+          </span>
+          <span className="gl-sub">{missing.length ? `${missing.length} missing` : "All in"}</span>
+        </Link>
+      </nav>
+
+      <section className="team-row" aria-labelledby="team-h">
+        <h2 id="team-h" className="notation">Team</h2>
+        <ul className="avatars">
+          {members.slice(0, 8).map((m) => {
+            const p = people.get(m.user_id);
+            return (
+              <li key={m.user_id} title={`${personName(p)}, ${ROLE_LABELS[m.role]}`}>
+                <span className="avatar" aria-hidden="true">{initials(p)}</span>
+                <span className="sr-only">{personName(p)}, {ROLE_LABELS[m.role]}</span>
+              </li>
+            );
+          })}
+          {(inviteCount ?? 0) > 0 && <li className="avatar-more" title="Invited, not signed in yet">+{inviteCount}</li>}
+        </ul>
+        <Link href={`${base}/team`} className="small">{editable ? "Manage" : "See all"}</Link>
+      </section>
 
       {/* Folded: settings, full history, rare actions */}
       <div className="accordion-stack">
