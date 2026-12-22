@@ -440,6 +440,16 @@ let northUrl;
   await ndaRow.locator('button.nda-chip:has-text("NDA needed")').click();
   await ndaRow.locator('button.nda-chip:has-text("NDA ✓")').waitFor();
   ok("a production company's NDA is marked signed on its bid");
+  await p.click('.bid-list > li a:text-is("Polar Pictures")');
+  await p.waitForSelector("section#nda >> text=Not sent yet");
+  await p.fill('section#nda textarea[name="nda_address"]', "Hafenstrasse 1, 20359 Hamburg, Germany");
+  await p.fill('section#nda input[name="nda_signatory"]', "Lea Polar");
+  await p.fill('section#nda input[name="nda_signatory_title"]', "Managing Director");
+  await p.click('section#nda button:has-text("Mark as sent")');
+  await p.waitForSelector("section#nda >> text=waiting for the signature");
+  assert.equal(await p.inputValue('section#nda input[name="nda_signatory"]'), "Lea Polar");
+  await p.goto(`${jobUrl}/bids`);
+  ok("a bid's NDA keeps the vendor's four details and is marked as sent");
   await shot(p, "11-bids");
   ok("awarding a bid makes it the bottom line");
 

@@ -297,6 +297,31 @@ export async function setBidNda(form: FormData): Promise<void> {
   revalidatePath(`/jobs/${jobId.data}`, "layout");
 }
 
+// The four things that change on INNOCEAN's NDA for each vendor, and when it went out.
+export async function saveNda(_prev: FormState, form: FormData): Promise<FormState> {
+  const { supabase, profile, limited } = await signedInWriter();
+  if (limited) return { error: TOO_FAST, values: typed(form) };
+  const jobId = uuid.safeParse(str(form, "job_id"));
+  const bidId = uuid.safeParse(str(form, "bid_id"));
+  if (!jobId.success || !bidId.success) return { error: "Unknown bid." };
+  const clip = (k: string, n: number) => ((str(form, k) ?? "").trim().slice(0, n) || null);
+  const step = str(form, "step");
+  const today = new Date().toISOString().slice(0, 10);
+  const row: { nda_address: string | null; nda_place: string | null; nda_signatory: string | null; nda_signatory_title: string | null; nda_sent_on?: string; nda_signed_on?: string } = {
+    nda_address: clip("nda_address", 500),
+    nda_place: clip("nda_place", 120),
+    nda_signatory: clip("nda_signatory", 120),
+    nda_signatory_title: clip("nda_signatory_title", 120),
+  };
+  if (step === "sent") row.nda_sent_on = today;
+  if (step === "signed") row.nda_signed_on = today;
+  const { data, error } = await supabase.from("bids").update(row).eq("id", bidId.data).eq("job_id", jobId.data).select("id");
+  if (error) return { error: dbError(error.message, { action: "saveNda", user: profile.id }), values: typed(form) };
+  if (!data?.length) return { error: "You don't have permission to change this bid." };
+  revalidatePath(`/jobs/${jobId.data}`, "layout");
+  return { ok: step === "signed" ? "NDA signed. You can send the brief now." : step === "sent" ? "Marked as sent." : "NDA details saved." };
+}
+
 // ---------------------------------------------------------------------------
 // Agency own costs
 // ---------------------------------------------------------------------------

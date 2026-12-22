@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, BadgeCheck, Flag, ReceiptText, Trash2 } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Flag, ReceiptText, ShieldCheck, Trash2 } from "lucide-react";
+import { NdaPanel } from "@/components/NdaPanel";
 import { BidEditForm } from "@/components/BidForms";
 import { BuyoutProposals } from "@/components/BuyoutProposals";
 import { FlagLineForm, ScanBidButton } from "@/components/BuyoutProposalForms";
@@ -80,6 +81,14 @@ export default async function BidPage({
 
         {error === "delete" && <p className="notice error" role="alert">The bid couldn’t be deleted.</p>}
 
+        {!bid.nda_signed_on && (
+          <Section id="nda" icon={ShieldCheck} title="NDA first" description="INNOCEAN's NDA, with this vendor's details. Signed before anything about the job is sent.">
+            <div className="section-body padded">
+              <NdaPanel bid={bid} project={job.campaign || job.title} readOnly={!editable} />
+            </div>
+          </Section>
+        )}
+
         <Section
           id="bid"
           icon={ReceiptText}
@@ -90,6 +99,12 @@ export default async function BidPage({
             <BidEditForm bid={bid} lines={lines} files={files} readOnly={!editable} mainBids={mainBids} />
           </div>
         </Section>
+
+        {bid.nda_signed_on && (
+          <Accordion icon={ShieldCheck} title="NDA" summary={`Signed ${bid.nda_signed_on}`}>
+            <NdaPanel bid={bid} project={job.campaign || job.title} readOnly={!editable} />
+          </Accordion>
+        )}
 
         <Section
           id="buyouts"
