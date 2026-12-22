@@ -632,6 +632,27 @@ let northUrl;
   await p.click('.bs-tools button:text-is("Every line")');
   await shot(p, "21c-side-by-side");
   ok("bids stand side by side in the 18 rows of the triple bid sheet, down to every line");
+
+  // Reading the sheet: percentages, comparisons, filters and outliers.
+  await p.click('.bs-tools button:text-is("18 rows")');
+  const totalRow = p.locator('.bs-table tr:has(> th:has-text("18. Total Production Costs"))');
+  await p.click('.bs-analyse button:has-text("of total")');
+  assert.match(await totalRow.locator("td.bs-a").first().innerText(), /100 %/);
+  await p.selectOption(".bs-against select", "average");
+  await p.waitForSelector('.bs-table thead th.bs-base:has-text("Average")');
+  assert.match(await totalRow.locator("td.bs-a").first().innerText(), /[+−=]/);
+  await p.click('.bs-analyse button:has-text("Outliers")');
+  await p.click('.bs-found button:has-text("10 %+")');
+  await p.waitForSelector(".bs-found li");
+  await p.click('.bs-found button:has-text("Only these rows")');
+  await p.waitForSelector('.bs-table th:has-text("Sum of these rows")');
+  await p.click('.bs-analyse button:has-text("Outliers")');
+  await p.click('.bs-analyse button:has-text("Filter")');
+  await p.click('.bs-filter button:has-text("3. Salaries")');
+  assert.equal(await p.locator(".bs-costs > tr.bs-section").count(), 1);
+  await p.click('.bs-filter button:has-text("Clear filters")');
+  assert.equal(await p.locator('.bs-table th:has-text("Sum of these rows")').count(), 0);
+  ok("the sheet shows shares and differences, filters by category and lists the outliers");
 }
 
 // What if: a page to play on. It moves bids between cities and dates in the
@@ -962,6 +983,7 @@ ok("account person sees no assistant and cannot ask it");
   ok("account sees bids read-only and can add the client brief only");
   await a.goto(`${jobUrl}/client`);
   await a.waitForSelector(".option >> text=North Films");
+  assert.equal(await a.locator(".bs-analyse").count(), 0); // the client view is the sheet, nothing more
   await a.goto(`${jobUrl}/treatments`);
   assert.equal(await a.locator('button:has-text("Add treatment")').count(), 0);
   await a.click(".treatment-row >> text=North Films");

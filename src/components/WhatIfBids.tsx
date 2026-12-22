@@ -179,6 +179,7 @@ export function WhatIfBids({
           currency={currency}
           start="sections"
           colours
+          analyse
           lineAction={(_, l) => {
             const shoot = cols.flatMap((c) => c.lines).find((x) => x.key === l.key)?.shoot ?? false;
             return l.key ? (
@@ -226,6 +227,7 @@ function toSheet(c: WhatIfColumn, bids: WhatIfBid[], s: Scenario, scale: number 
   return {
     id: c.id,
     vendor: c.company,
+    city: c.city,
     facts: { director: c.director, dop: bid?.dop ?? null, days: c.days ? `${c.days}x` : null, location: c.city, format: bid?.format ?? null },
     cells,
     costs,

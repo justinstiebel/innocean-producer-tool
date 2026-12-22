@@ -1742,12 +1742,60 @@ table.compare thead th { white-space: normal; vertical-align: bottom; max-width:
 .bs-approve td { padding: 26px 14px 10px; }
 .bs-approve td span { display: block; border-bottom: 1px solid var(--border-strong); }
 .bs-approve th { font-weight: 600; vertical-align: bottom; }
+/* Reading the sheet: percentages, comparisons, filters, outliers. */
+.bs-analyse { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.bs-against { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.bs-against select { width: auto; max-width: 190px; min-height: 40px; }
+.bs-filter { display: grid; gap: 12px; padding: 14px 20px; margin: 0 20px; border: 1px solid var(--border-strong); }
+.bs-chips { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 8px; align-items: baseline; }
+.bs-tools .bs-chips { display: block; }
+.bs-chips-title { font-size: 13px; color: var(--muted); }
+.bs-clear { justify-self: start; }
+.bs-found { display: grid; gap: 10px; margin: 0 20px; padding: 14px 20px; border: 1px solid var(--text); }
+.bs-found-head { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; }
+.bs-found h3 { margin: 0; font-size: 16px; font-weight: 500; }
+.bs-found h3 .muted { font-weight: 400; }
+.bs-found ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.bs-found li { border-bottom: 1px solid var(--border); }
+.bs-found li button { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 120px; gap: 16px; align-items: center; width: 100%; height: auto; padding: 9px 4px; border: 0; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; white-space: normal; }
+.bs-found li button:hover { background: var(--hover); }
+.bs-found-what, .bs-found-sum { display: grid; gap: 1px; min-width: 0; }
+.bs-found strong { font-weight: 500; }
+.bs-found-what > span, .bs-found-sum > span { font-size: 12px; color: var(--muted); }
+.bs-found-sum { text-align: right; font-variant-numeric: tabular-nums; }
+.bs-found-bar { height: 8px; background: var(--hover); }
+.bs-found-bar i { display: block; height: 100%; }
+.bs-found-bar i.up { background: var(--warn); }
+.bs-found-bar i.down { background: var(--good); }
+.bs-found-bar i.gap { background: var(--accent); }
+.bs-found-sum.gap strong { color: var(--accent); }
+.bs-found-sum.up strong { color: var(--warn); }
+.bs-found-sum.down strong { color: var(--good); }
+.bs-share, .bs-diff { font-weight: 400; font-size: 11px; color: var(--muted); }
+.bs-share + .bs-diff { margin-left: 8px; }
+.bs-diff.up { color: var(--warn); }
+.bs-diff.down { color: var(--good); }
+.bs-under { display: none; }
+.bs-table td.out { box-shadow: inset 0 0 0 2px var(--accent); }
+.bs-table td.bs-base { background-color: var(--surface); color: var(--muted); }
+.bs-table thead th.bs-base { background: color-mix(in srgb, var(--text) 78%, var(--bg)); }
+.bs-empty { display: grid; justify-items: start; gap: 10px; padding: 24px 20px; }
 .good-text { color: var(--good); }
 .bad-text { color: var(--bad); }
 @media (max-width: 640px) {
   .section-body .bs-tools { padding: 0 16px; }
   .bs-tools .wi-options { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
   .bs-tools .wi-pick { flex: none; }
+  .bs-analyse { width: 100%; }
+  .bs-against { flex: 1 1 100%; order: -1; }
+  .bs-against { width: 100%; }
+  .bs-against select { flex: 1; width: 0; min-width: 0; max-width: none; }
+  .bs-filter, .bs-found { margin: 0 16px; padding: 12px; }
+  .bs-chips { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .bs-found li button { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
+  .bs-found-bar { grid-column: 1 / -1; grid-row: 2; height: 5px; }
+  .bs-under { display: block; white-space: normal; }
+  .bs-under .bs-share, .bs-under .bs-diff { display: block; margin: 0; font-size: 10px; }
   /* One column per vendor: a row shows its lettered amount or its sum. */
   .bs-table, .bs-table thead, .bs-table tbody { display: block; }
   .bs-table { width: max(100%, calc(120px + var(--vendors) * 78px)); }

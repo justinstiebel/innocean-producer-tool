@@ -217,6 +217,7 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
                 extras={additionalCosts(agencyCosts, sheets.map((c) => c.id))}
                 budget={job.budget_target_net == null ? null : Number(job.budget_target_net)}
                 colours
+                analyse
               />
             </div>
           </Section>

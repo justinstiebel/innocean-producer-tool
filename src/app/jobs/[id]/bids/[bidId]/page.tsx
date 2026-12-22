@@ -125,7 +125,7 @@ export default async function BidPage({
               {bid.offer_valid_until && <div className="wi-tile"><dt>Valid until</dt><dd><strong>{new Date(`${bid.offer_valid_until}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</strong></dd></div>}
             </dl>
             {editable && pdf && !lineCount && <ReadBudget jobId={job.id} bidId={bid.id} href={`/jobs/${job.id}/files/${pdf.id}`} currency={bid.currency} entered={sheet.total} />}
-            <BidSheet cols={[{ ...sheet, comments: [bid.exclusions && `Not included: ${bid.exclusions}`, bid.payment_terms && `Payment: ${bid.payment_terms}`, bid.notes].filter(Boolean).join("\n\n") || null }]} currency={bid.currency} start="rows" />
+            <BidSheet cols={[{ ...sheet, comments: [bid.exclusions && `Not included: ${bid.exclusions}`, bid.payment_terms && `Payment: ${bid.payment_terms}`, bid.notes].filter(Boolean).join("\n\n") || null }]} currency={bid.currency} start="rows" analyse />
           </section>
         )}
 
