@@ -475,9 +475,12 @@ let northUrl;
   await p.waitForSelector(".option >> text=Recommended by production");
   await p.waitForSelector(".option >> text=€146,000");
   assert.equal(await p.locator("text=What to check").count(), 0);
-  assert.equal(await p.locator("text=Agency producer travel").count(), 0);
+  await p.waitForSelector(".bid-sheet >> text=Additional costs, agency");
+  await p.waitForSelector(".bid-sheet tr >> text=Agency producer travel");
+  await p.waitForSelector(".bid-sheet >> text=Production costs");
+  await p.waitForSelector(".bid-sheet >> text=Approved:");
   await shot(p, "13-client-view");
-  ok("client view shows each option's idea and cost, without internal notes");
+  ok("client view shows each option's idea and cost as a triple bid sheet, without internal notes");
   await p.goto(jobUrl);
 }
 
