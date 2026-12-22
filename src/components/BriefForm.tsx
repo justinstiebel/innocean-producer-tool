@@ -30,7 +30,7 @@ export function BriefForm({
       {fileId && <input type="hidden" name="file_id" value={fileId} />}
       <label>
         {isFirst ? "Type or paste the brief" : "Text of the brief"}
-        <textarea name="body" rows={10} required maxLength={20000} defaultValue={v("body", current)} />
+        <textarea name="body" rows={10} required maxLength={60000} defaultValue={v("body", current)} />
       </label>
       {!isFirst && (
         <label>

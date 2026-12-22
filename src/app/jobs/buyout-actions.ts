@@ -24,7 +24,7 @@ const schema = z.object({
   kind: z.enum(BUYOUT_KINDS as [BuyoutKind, ...BuyoutKind[]]),
   name: z.string().min(1, "Name the person, track or footage.").max(160, "Keep the name under 160 characters."),
   holder: z.string().max(160, "Keep the agency or rights holder under 160 characters."),
-  territories: z.string().max(200, "Keep the territories under 200 characters."),
+  territories: z.string().max(2000, "Keep the territories under 2,000 characters."),
   starts_on: date,
   extension_terms: z.string().max(500, "Keep the extension terms under 500 characters."),
   notes: z.string().max(2000, "Keep the notes under 2,000 characters."),

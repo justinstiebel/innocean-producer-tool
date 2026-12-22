@@ -15,7 +15,7 @@ import { SUMMARY_SYSTEM, summaryPrompt, treatmentSummarySchema, type TreatmentSu
 // features stay switched off and the app offers the manual route instead.
 
 export const MODEL = "claude-opus-5-5";
-export const AI_MAX_PDF_BYTES = 20 * 1024 * 1024;
+export const AI_MAX_PDF_BYTES = 30 * 1024 * 1024; // the API takes requests up to 32 MB
 
 export function aiEnabled(): boolean {
   return Boolean(process.env.ANTHROPIC_API_KEY) || aiFake();
@@ -42,7 +42,7 @@ export async function summarizeTreatmentPdf(input: {
   productionBrief?: string | null;
 }): Promise<SummaryResult> {
   if (!aiEnabled()) return { error: "AI summaries are switched off on this site." };
-  if (input.pdf.byteLength > AI_MAX_PDF_BYTES) return { error: "That PDF is over 20 MB. Export a lighter version and upload it again." };
+  if (input.pdf.byteLength > AI_MAX_PDF_BYTES) return { error: "That PDF is over 30 MB. Export a lighter version and upload it again." };
 
   try {
     const response = await anthropic().beta.messages.parse({
@@ -91,7 +91,7 @@ export type BriefTextResult = { text: string } | { error: string };
 // Reads an uploaded brief PDF and writes it out as clean text, faithfully.
 export async function briefPdfToText(pdf: Uint8Array, kindLabel: string): Promise<BriefTextResult> {
   if (!aiEnabled()) return { error: "AI reading is switched off on this site." };
-  if (pdf.byteLength > AI_MAX_PDF_BYTES) return { error: "That PDF is over 20 MB, too big to read automatically." };
+  if (pdf.byteLength > AI_MAX_PDF_BYTES) return { error: "That PDF is over 30 MB, too big to read automatically." };
   try {
     const response = await anthropic().beta.messages.create({
       model: MODEL,
@@ -117,7 +117,7 @@ export async function briefPdfToText(pdf: Uint8Array, kindLabel: string): Promis
       .join("\n")
       .trim();
     if (!text) return { error: "No text came back from the file." };
-    return { text: text.slice(0, 20000) };
+    return { text: text.slice(0, 60000) };
   } catch (error) {
     if (error instanceof Anthropic.RateLimitError) return { error: "The AI service is busy. Try again in a minute." };
     if (error instanceof Anthropic.APIError) {
@@ -171,7 +171,7 @@ export type BuyoutScanResult = { scan: BuyoutScan } | { error: string };
 // each line as a buyout, not a buyout, or unsure.
 export async function findBuyoutsInBid(pdf: Uint8Array | null, input: ScanInput): Promise<BuyoutScanResult> {
   if (!aiEnabled()) return { error: "AI reading is switched off on this site." };
-  if (pdf && pdf.byteLength > AI_MAX_PDF_BYTES) return { error: "That bid PDF is over 20 MB, too big to read automatically." };
+  if (pdf && pdf.byteLength > AI_MAX_PDF_BYTES) return { error: "That bid PDF is over 30 MB, too big to read automatically." };
   if (aiFake()) {
     return {
       scan: {

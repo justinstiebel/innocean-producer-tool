@@ -9,7 +9,7 @@ import { runBuyoutScan } from "@/lib/buyout-scan-run";
 import { parseAmount } from "@/lib/domain";
 import { BID_STATUSES, BRIEF_KINDS, COST_CATEGORIES } from "@/lib/costs";
 import { TOO_FAST, dbError, signedInWriter, typed, uuid, type FormState } from "@/lib/action-helpers";
-import type { BidLineUnit, BidStatus, BriefKind, CostCategory } from "@/lib/database.types";
+import type { BidLineStatus, BidLineUnit, BidStatus, BriefKind, CostCategory } from "@/lib/database.types";
 
 // Briefs, bids and agency costs. The database decides who may do what;
 // these actions check the shape of what was sent.
@@ -49,7 +49,7 @@ function money(input: string | undefined, label: string): { value: number | null
 const briefSchema = z.object({
   job_id: uuid,
   kind: z.enum(BRIEF_KINDS as [BriefKind, ...BriefKind[]]),
-  body: z.string().trim().min(1, "Write the brief, or paste it in.").max(20000, "Keep the brief under 20,000 characters."),
+  body: z.string().trim().min(1, "Write the brief, or paste it in.").max(60000, "Keep the brief under 60,000 characters."),
   change_note: optional(500),
   file_id: optionalId,
 });
@@ -94,6 +94,23 @@ const bidSchema = z.object({
   kind: z.enum(["main", "follow_up"]).default("main"),
   follows_bid_id: optionalId,
   shoot_country: optional(60),
+  offer_valid_until: z
+    .string()
+    .optional()
+    .transform((s) => (s ? s : null))
+    .refine((s) => s === null || /^\d{4}-\d{2}-\d{2}$/.test(s), "Valid until: pick a date."),
+  discount_net: z
+    .string()
+    .optional()
+    .transform((s) => (s ? parseAmount(s) : null))
+    .refine((n) => n === null || (Number.isFinite(n) && n >= 0 && n < 1e9), "Discount: enter an amount like 5000."),
+  weather_day_net: z
+    .string()
+    .optional()
+    .transform((s) => (s ? parseAmount(s) : null))
+    .refine((n) => n === null || (Number.isFinite(n) && n >= 0 && n < 1e9), "Weather day: enter an amount like 18000."),
+  payment_terms: optional(1000),
+  exclusions: optional(4000),
   shoot_days: z
     .string()
     .optional()
@@ -125,12 +142,17 @@ function readBid(form: FormData) {
     follows_bid_id: str(form, "follows_bid_id"),
     shoot_country: str(form, "shoot_country"),
     shoot_days: str(form, "shoot_days"),
+    offer_valid_until: str(form, "offer_valid_until"),
+    discount_net: str(form, "discount_net"),
+    weather_day_net: str(form, "weather_day_net"),
+    payment_terms: str(form, "payment_terms"),
+    exclusions: str(form, "exclusions"),
   });
 }
 
 // One amount per cost category, as typed in the cost grid, with how the
 // vendor counts it (flat, per day, week, hour or item) and how many.
-type ReadLine = { category: CostCategory; amount_net: number; note: string | null; unit: BidLineUnit; quantity: number | null };
+type ReadLine = { category: CostCategory; amount_net: number; note: string | null; unit: BidLineUnit; quantity: number | null; line_status: BidLineStatus };
 const BID_LINE_UNITS: BidLineUnit[] = ["flat", "day", "week", "hour", "item"];
 function readLines(form: FormData): { lines: ReadLine[]; error?: string } {
   const lines: ReadLine[] = [];
@@ -138,14 +160,18 @@ function readLines(form: FormData): { lines: ReadLine[]; error?: string } {
     const { value, error } = money(str(form, `line_${category}`), category.replace(/_/g, " "));
     if (error) return { lines: [], error };
     const note = (str(form, `note_${category}`) ?? "").trim().slice(0, 300) || null;
-    const rawUnit = str(form, `unit_${category}`) as BidLineUnit | undefined;
-    const unit = rawUnit && BID_LINE_UNITS.includes(rawUnit) ? rawUnit : "flat";
+    // The unit picker also says when a line is excluded or quoted separately.
+    const picked = str(form, `unit_${category}`) ?? "";
+    const line_status: BidLineStatus = picked === "excluded" || picked === "separate" ? picked : "quoted";
+    const rawUnit = picked as BidLineUnit;
+    const unit = BID_LINE_UNITS.includes(rawUnit) ? rawUnit : "flat";
     const rawQty = (str(form, `qty_${category}`) ?? "").trim().replace(",", ".");
     const qty = rawQty ? Number(rawQty) : null;
     if (qty != null && !(Number.isFinite(qty) && qty > 0 && qty < 100000)) {
       return { lines: [], error: `How many for ${category.replace(/_/g, " ")}: a number above 0.` };
     }
-    if (value != null) lines.push({ category, amount_net: value, note, unit, quantity: unit === "flat" ? null : qty });
+    if (line_status !== "quoted") lines.push({ category, amount_net: 0, note, unit: "flat", quantity: null, line_status });
+    else if (value != null) lines.push({ category, amount_net: value, note, unit, quantity: unit === "flat" ? null : qty, line_status });
   }
   return { lines };
 }

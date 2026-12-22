@@ -125,6 +125,11 @@ export type BidRow = {
   nda_signed_on: string | null;
   shoot_country: string | null;
   shoot_days: number | null;
+  offer_valid_until: string | null;
+  discount_net: number | null;
+  weather_day_net: number | null;
+  payment_terms: string | null;
+  exclusions: string | null;
   status: BidStatus;
   currency: string;
   received_on: string | null;
@@ -147,7 +152,10 @@ export type BidLineRow = {
   note: string | null;
   unit: BidLineUnit;
   quantity: number | null;
+  line_status: BidLineStatus;
 };
+
+export type BidLineStatus = "quoted" | "excluded" | "separate";
 
 export type BidLineUnit = "flat" | "day" | "week" | "hour" | "item";
 
@@ -369,12 +377,12 @@ export type Database = {
       bids: Table<
         BidRow,
         Partial<Omit<BidRow, "job_id" | "vendor">> & { job_id: string; vendor: string },
-        Partial<Pick<BidRow, "vendor" | "director" | "executive_producer" | "status" | "currency" | "received_on" | "notes" | "file_id" | "kind" | "follows_bid_id" | "nda_signed_on" | "shoot_country" | "shoot_days">>
+        Partial<Pick<BidRow, "vendor" | "director" | "executive_producer" | "status" | "currency" | "received_on" | "notes" | "file_id" | "kind" | "follows_bid_id" | "nda_signed_on" | "shoot_country" | "shoot_days" | "offer_valid_until" | "discount_net" | "weather_day_net" | "payment_terms" | "exclusions">>
       >;
       bid_lines: Table<
         BidLineRow,
-        { bid_id: string; job_id: string; category: CostCategory; amount_net: number; note?: string | null; unit?: BidLineUnit; quantity?: number | null },
-        { amount_net?: number; note?: string | null; unit?: BidLineUnit; quantity?: number | null }
+        { bid_id: string; job_id: string; category: CostCategory; amount_net: number; note?: string | null; unit?: BidLineUnit; quantity?: number | null; line_status?: BidLineStatus },
+        { amount_net?: number; note?: string | null; unit?: BidLineUnit; quantity?: number | null; line_status?: BidLineStatus }
       >;
       agency_costs: Table<
         AgencyCostRow,

@@ -76,7 +76,22 @@ export type BidInput = {
   vendor: string;
   status: BidStatus;
   lines: Partial<Record<CostCategory, number>>;
+  // Lines the vendor left out, or quoted in another document.
+  notQuoted?: Partial<Record<CostCategory, "excluded" | "separate">>;
+  // Discount off the bid's total, net.
+  discount?: number | null;
 };
+
+// Builds a bid's lines and not-quoted lines from its rows.
+export function bidLinesOf(rows: { category: CostCategory; amount_net: number | string; line_status?: string | null }[]): Pick<BidInput, "lines" | "notQuoted"> {
+  const lines: Partial<Record<CostCategory, number>> = {};
+  const notQuoted: Partial<Record<CostCategory, "excluded" | "separate">> = {};
+  for (const r of rows) {
+    if (r.line_status === "excluded" || r.line_status === "separate") notQuoted[r.category] = r.line_status;
+    else lines[r.category] = Number(r.amount_net);
+  }
+  return { lines, notQuoted };
+}
 
 export type FlagKind = "above_others" | "missing" | "fee_high" | "contingency_high" | "over_budget";
 
@@ -139,8 +154,9 @@ export function compareBids(
     };
   }).filter((row) => Object.values(row.amounts).some((v) => v != null));
 
-  const totals = bids.map((b) => sumLines(b.lines));
-  const liveTotals = bids.filter((b) => b.status !== "declined").map((b) => sumLines(b.lines)).filter((t) => t > 0);
+  const totalOf = (b: BidInput) => round2(sumLines(b.lines) - (b.discount ?? 0));
+  const totals = bids.map(totalOf);
+  const liveTotals = bids.filter((b) => b.status !== "declined").map(totalOf).filter((t) => t > 0);
   const lowest = liveTotals.length ? Math.min(...liveTotals) : null;
 
   const summaries: BidSummary[] = bids.map((b, i) => {
@@ -154,6 +170,23 @@ export function compareBids(
       const others = live.filter((o) => o.id !== b.id).map((o) => o.lines[category] ?? 0).filter((v) => v > 0);
       if (!others.length) continue;
       const med = median(others)!;
+      const why = b.notQuoted?.[category];
+      if (mine === 0 && why === "separate") {
+        flags.push({
+          kind: "missing",
+          category,
+          text: `${COST_CATEGORY_LABELS[category]}: quoted separately, so it is not in this total. Add it before comparing.`,
+        });
+        continue;
+      }
+      if (mine === 0 && why === "excluded") {
+        flags.push({
+          kind: "missing",
+          category,
+          text: `${COST_CATEGORY_LABELS[category]}: excluded by the vendor, the other bids include it. Ask for a price.`,
+        });
+        continue;
+      }
       if (mine === 0) {
         flags.push({
           kind: "missing",
@@ -249,7 +282,10 @@ export function foldFollowUps<B extends { id: string; kind?: string | null; foll
     const bidId = parentOf.get(l.bid_id) ?? l.bid_id;
     const key = `${bidId}:${l.category}`;
     const prev = merged.get(key);
-    merged.set(key, { ...l, bid_id: bidId, amount_net: Number(prev?.amount_net ?? 0) + Number(l.amount_net) });
+    const amount = Number(prev?.amount_net ?? 0) + Number(l.amount_net);
+    // A line priced anywhere counts as quoted.
+    const status = amount > 0 ? "quoted" : ((l as { line_status?: string }).line_status ?? (prev as { line_status?: string } | undefined)?.line_status);
+    merged.set(key, { ...l, bid_id: bidId, amount_net: amount, ...(status ? { line_status: status } : {}) });
   }
   return { bids: bids.filter((b) => b.kind !== "follow_up"), lines: [...merged.values()] };
 }
