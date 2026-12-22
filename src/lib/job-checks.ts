@@ -104,7 +104,15 @@ export function ruleChecks(j: RuleInput): CheckItem[] {
     add({ key: "no-award", role: "cost", severity: "now", area: "bids", title: "No bid marked as approved", detail: "The bottom line and client view are guessing which bid counts.", action: "Mark the approved bid as awarded." });
   }
   if (j.budget != null && j.currentCost != null && j.currentCost > j.budget) {
-    add({ key: "over-budget", role: "cost", severity: "now", area: "cost", title: `${j.formatMoney(j.currentCost - j.budget)} over budget`, detail: `Current cost ${j.formatMoney(j.currentCost)} against ${j.formatMoney(j.budget)}.`, action: "Find the saving or get the client's OK on the overage." });
+    // Over budget while bids are still coming in is normal flow, not a
+    // crisis: one high vendor is that vendor; all high means the benchmark
+    // has to move (Justin, 2026-12-22).
+    const stillBidding = j.status === "briefing" || (j.status === "bidding" && live.length < wanted);
+    add(
+      stillBidding
+        ? { key: "over-budget", role: "cost", severity: "soon", area: "cost", title: `First bids ${j.formatMoney(j.currentCost - j.budget)} over budget`, detail: `Current cost ${j.formatMoney(j.currentCost)} against ${j.formatMoney(j.budget)}. Normal at this stage: wait for the other bids. If only one vendor is high, it's that vendor; if all are, the benchmark has to move.`, action: "Wait for the rest, then compare." }
+        : { key: "over-budget", role: "cost", severity: "now", area: "cost", title: `${j.formatMoney(j.currentCost - j.budget)} over budget`, detail: `Current cost ${j.formatMoney(j.currentCost)} against ${j.formatMoney(j.budget)}.`, action: "Find the saving, move the benchmark, or get the client's OK on the overage." },
+    );
   } else if (j.budget != null && j.currentCost != null && j.currentCost > j.budget * 0.95) {
     add({ key: "near-budget", role: "cost", severity: "soon", area: "cost", title: "Within 5 % of budget", detail: `${j.formatMoney(j.budget - j.currentCost)} left before the budget is used up; contingency is thin.`, action: "Hold any add-ons until they're approved." });
   }
@@ -158,8 +166,11 @@ export function ruleChecks(j: RuleInput): CheckItem[] {
 // Health comes from the rules, never from the assistant.
 export function healthOf(items: CheckItem[]): "on_track" | "attention" | "stuck" {
   const now = items.filter((i) => i.severity === "now" && i.source === "rule").length;
-  if (now >= 2 || items.some((i) => i.key === "quiet" && i.severity === "now")) return "stuck";
-  if (now === 1 || items.some((i) => i.severity === "soon" && i.source === "rule")) return "attention";
+  // "Stuck" is a combination of things, never one signal on its own: agency
+  // production changes all the time (Justin, 2026-12-22). The producer and
+  // the assistant judge the rest together.
+  if (now >= 3 || (now >= 2 && items.some((i) => i.key === "quiet" && i.severity === "now"))) return "stuck";
+  if (now >= 1 || items.some((i) => i.severity === "soon" && i.source === "rule")) return "attention";
   return "on_track";
 }
 

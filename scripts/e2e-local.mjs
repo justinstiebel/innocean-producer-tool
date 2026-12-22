@@ -210,8 +210,8 @@ ok("the uploaded file downloads again through a signed link");
 }
 
 await p.goto(jobUrl);
-await p.waitForSelector('.highlight:has-text("Bottom line"), .highlight:has-text("Budget")');
-await p.waitForSelector('.panel >> text=Anna Account');
+await p.waitForSelector('.gl:has-text("Cost"), .highlight:has-text("Bottom line"), .highlight:has-text("Budget")');
+await p.waitForSelector('.avatars [title^="Anna Account"]', { state: "attached" });
 await shot(p, "03-overview");
 ok("overview shows highlights, the team and latest changes");
 assert.equal(await p.locator("details#details").getAttribute("open"), null);
@@ -250,13 +250,24 @@ await p.click('.level-switch button:has-text("Everything")');
 await p.waitForSelector('.level-switch button.on:has-text("Everything")');
 if (process.env.AI_FAKE === "1") {
   await p.waitForSelector("text=Test read: the job is moving", { timeout: 20000 });
-  await p.click(".ask-fab");
-  await p.waitForSelector("#ask-panel:not([hidden])");
-  await p.fill('#ask-panel textarea', "What is left to do?");
+  // The studio: the conversation is on the job's home; the assistant
+  // proposes a card, the producer shapes it and taps to confirm.
+  assert.equal(await p.locator(".ask-fab").count(), 0);
+  await p.fill(".studio-compose textarea", "PPM is on 10 Feb, 10 to 11");
   await p.keyboard.press("Enter");
-  await p.waitForSelector("#ask-panel .ask-turn.assistant >> text=Test answer about");
-  await shot(p, "03b-ask-job");
-  await p.keyboard.press("Escape");
+  await p.waitForSelector(".studio-ai >> text=Test answer about");
+  await p.waitForSelector('.studio-chip:has-text("What is missing?")');
+  const card = p.locator(".scard").filter({ has: p.locator('input[aria-label="Title"]') }).first();
+  await card.locator('input[aria-label="Title"]').fill("PPM with client");
+  await card.locator('button:has-text("Add to timings")').click();
+  await p.waitForSelector(".scard.is-done");
+  await shot(p, "03b-studio");
+  {
+    const { data } = await admin.from("timings").select("title").eq("job_id", jobUrl.split("/").pop()).eq("title", "PPM with client");
+    assert.equal(data?.length, 1);
+    await admin.from("timings").delete().eq("job_id", jobUrl.split("/").pop()).eq("title", "PPM with client");
+  }
+  ok("studio: the assistant proposes a date card; the producer edits it and confirms, and it lands in the timings");
 }
 await p.click('.level-switch button:has-text("Next two weeks")');
 await p.waitForSelector('.level-switch button.on:has-text("Next two weeks")');
@@ -713,11 +724,10 @@ ok("account person can open job files");
   await a.waitForSelector(`.team-grid >> text=${fullNames.producer}`);
   await a.waitForSelector('a.nav-item:has-text("Production overview")');
   if (process.env.AI_FAKE === "1") {
-    await a.click(".ask-fab");
+    assert.equal(await a.locator(".ask-fab").count(), 0);
     await a.fill("#ask-panel textarea", "Who has room?");
     await a.keyboard.press("Enter");
     await a.waitForSelector("#ask-panel .ask-turn.assistant >> text=Test answer about");
-    await a.keyboard.press("Escape");
   }
   assert.equal(await a.locator('a.nav-item:has-text("Admin")').count(), 0);
   await shot(a, "17-overview");
@@ -804,6 +814,14 @@ ok("outsider can't see the bids");
   await m.waitForSelector(".sidenav >> text=This job");
   await m.waitForTimeout(400);
   await shot(m, "05b-phone-menu");
+  if (process.env.AI_FAKE === "1") {
+    await m.goto(jobUrl);
+    await m.fill(".studio-compose textarea", "Client wants a PPM on 10 Feb");
+    await m.keyboard.press("Enter");
+    await m.waitForSelector(".scard");
+    await m.locator(".scard").first().scrollIntoViewIfNeeded();
+    await m.screenshot({ path: "e2e-screens/05f-phone-studio.png" });
+  }
   for (const [path, name] of [["/bids", "05c-phone-bids"], ["/timings", "05d-phone-timings"], ["/briefs", "05e-phone-briefs"]]) {
     await m.goto(`${jobUrl}${path}`);
     await m.waitForSelector("h1");

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { ArrowUp, MessageSquareText, Sparkles, X } from "lucide-react";
 
 type Turn = { role: "user" | "assistant"; content: string };
@@ -13,14 +14,17 @@ const JOB_STARTERS = [
 ];
 
 const PORTFOLIO_STARTERS = [
-  "What needs my attention this week?",
-  "Which jobs could slip in the next six weeks, and why?",
-  "Who has room for a new job next month?",
-  "Where do we have shoot clashes or overloaded producers?",
+  "What needs me this week?",
+  "What could slip in six weeks?",
+  "Who has room next month?",
+  "Any shoot clashes?",
 ];
 
 // "Ask this job": a panel that answers from the job's own file, streamed.
 export function AskJob({ jobId }: { jobId: string }) {
+  // On the job's home the studio is the conversation, so no floating button.
+  const path = usePathname();
+  if (path === `/jobs/${jobId}`) return null;
   return (
     <AskPanel
       endpoint={`/jobs/${jobId}/assistant`}
@@ -32,10 +36,12 @@ export function AskJob({ jobId }: { jobId: string }) {
   );
 }
 
-// The overview chat: the same panel, over every job and the team.
+// The overview chat: the same conversation, over every job and the team,
+// set in the middle of the page rather than behind a button.
 export function AskPortfolio() {
   return (
     <AskPanel
+      inline
       endpoint="/overview/assistant"
       label="Ask about all jobs"
       subtitle="Answers from every active job and the team’s load"
@@ -46,7 +52,7 @@ export function AskPortfolio() {
 }
 
 // The conversation lives only in this tab.
-function AskPanel({ endpoint, label, subtitle, intro, starters }: { endpoint: string; label: string; subtitle: string; intro: string; starters: string[] }) {
+function AskPanel({ endpoint, label, subtitle, intro, starters, inline = false }: { endpoint: string; label: string; subtitle: string; intro: string; starters: string[]; inline?: boolean }) {
   const [open, setOpen] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
@@ -56,13 +62,14 @@ function AskPanel({ endpoint, label, subtitle, intro, starters }: { endpoint: st
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    if (inline) return;
     if (open) inputRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, inline]);
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
@@ -105,6 +112,68 @@ function AskPanel({ endpoint, label, subtitle, intro, starters }: { endpoint: st
     } finally {
       setBusy(false);
     }
+  }
+
+  if (inline) {
+    return (
+      <section id="ask-panel" className="studio inline-ask" aria-label={label}>
+        <header className="studio-head">
+          <span className="studio-mark" aria-hidden="true"><Sparkles size={14} strokeWidth={2} /></span>
+          <div>
+            <h2>{label}</h2>
+            <p className="notation faint">{subtitle}</p>
+          </div>
+        </header>
+        {turns.length > 0 && (
+          <div className="studio-feed" aria-live="polite">
+            {turns.map((t, i) =>
+              t.role === "user" ? (
+                <p key={i} className="studio-you">{t.content}</p>
+              ) : (
+                <div key={i} className="studio-ai">
+                  <p className="studio-text ask-turn assistant">{t.content || <span className="typing" aria-label="Writing"><i /><i /><i /></span>}</p>
+                </div>
+              ),
+            )}
+          </div>
+        )}
+        <div className="studio-dock">
+          {!busy && (
+            <div className="studio-chips" role="list">
+              {starters.map((s) => (
+                <button key={s} type="button" role="listitem" className="studio-chip" onClick={() => ask(s)}>{s}</button>
+              ))}
+            </div>
+          )}
+          <form
+            className="studio-compose"
+            onSubmit={(e) => {
+              e.preventDefault();
+              ask(input);
+            }}
+          >
+            <textarea
+              ref={inputRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  ask(input);
+                }
+              }}
+              rows={1}
+              maxLength={4000}
+              placeholder="Ask about any job or anyone…"
+              aria-label="Your question"
+            />
+            <button type="submit" className="studio-send" disabled={busy || !input.trim()} aria-label="Send">
+              <ArrowUp size={18} strokeWidth={2.25} aria-hidden="true" />
+            </button>
+          </form>
+        </div>
+      </section>
+    );
   }
 
   return (
