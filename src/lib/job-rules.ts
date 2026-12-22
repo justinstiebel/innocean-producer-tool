@@ -1,4 +1,4 @@
-import { compareBids, foldFollowUps, type BidInput } from "@/lib/costs";
+import { bidLinesOf, compareBids, foldFollowUps, type BidInput } from "@/lib/costs";
 import { formatMoney } from "@/lib/domain";
 import { daysLeft } from "@/lib/buyouts";
 import type { RuleInput } from "@/lib/job-checks";
@@ -9,7 +9,6 @@ import type {
   BriefRow,
   BuyoutProposalRow,
   BuyoutRow,
-  CostCategory,
   JobMemberRow,
   JobRow,
   TimingRow,
@@ -38,7 +37,8 @@ export function costsOf(r: JobRows) {
     id: b.id,
     vendor: b.vendor,
     status: b.status,
-    lines: Object.fromEntries(folded.lines.filter((l) => l.bid_id === b.id).map((l) => [l.category, Number(l.amount_net)])) as Partial<Record<CostCategory, number>>,
+    ...bidLinesOf(folded.lines.filter((l) => l.bid_id === b.id)),
+    discount: b.discount_net == null ? null : Number(b.discount_net),
   }));
   const cmp = compareBids(inputs, { budgetTarget: r.job.budget_target_net });
   const agency = r.costs.reduce((a, c) => a + Number(c.amount_net), 0);

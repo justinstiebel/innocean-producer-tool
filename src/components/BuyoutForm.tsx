@@ -79,7 +79,7 @@ export function BuyoutForm({
 
       <label>
         Territories
-        <input name="territories" maxLength={200} placeholder="e.g. Germany, Austria, Switzerland" defaultValue={v("territories")} />
+        <input name="territories" maxLength={2000} placeholder="e.g. Germany, Austria, Switzerland" defaultValue={v("territories")} />
       </label>
 
       <div className="row" style={{ alignItems: "flex-end" }}>

@@ -130,7 +130,7 @@ export function toProposals(scan: BuyoutScan, bidId: string, knownBuyoutIds: Set
       name,
       holder: clip(l.holder, 160),
       media,
-      territories: clip(l.territories, 200),
+      territories: clip(l.territories, 2000),
       term_months: term,
       starts_on: starts,
       ends_on: ends,

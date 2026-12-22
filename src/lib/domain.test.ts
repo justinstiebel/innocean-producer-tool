@@ -152,7 +152,7 @@ describe("display", () => {
   });
 });
 
-import { initials, matchesQuery, nextStep } from "./domain";
+import { initials, matchesQuery, nextStep, normaliseJobNumber } from "./domain";
 
 describe("search and guidance", () => {
   it("matches every word, any order, ignoring accents", () => {
@@ -175,5 +175,14 @@ describe("search and guidance", () => {
     expect(nextStep({ ...base, teamSize: 3, kinds: ["script", "production_brief", "bid"] })).toBeNull();
     expect(nextStep({ ...base, teamSize: 3, kinds: [], briefs: ["creative_brief", "production_brief"], bids: 1 })).toBeNull();
     expect(nextStep({ ...base, canEdit: false, teamSize: 1, kinds: [] })).toBeNull();
+  });
+});
+
+describe("job numbers with a leading zero", () => {
+  it("keeps one form so -501 and -0501 are the same job", () => {
+    expect(normaliseJobNumber("kskbpe26-0501")).toBe("KSKBPE26-501");
+    expect(normaliseJobNumber("KSKBPE26-501")).toBe("KSKBPE26-501");
+    expect(normaliseJobNumber("KSKBPE26-0050")).toBe("KSKBPE26-050");
+    expect(normaliseJobNumber("KSKBPE26-12345")).toBe("KSKBPE26-12345");
   });
 });

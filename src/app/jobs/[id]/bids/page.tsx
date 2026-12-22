@@ -7,8 +7,8 @@ import { BottomLine } from "@/components/BottomLine";
 import { Section } from "@/components/Section";
 import { requireUser } from "@/lib/session";
 import { canEditJob, canSeeCosts, formatMoney, seesAllJobs } from "@/lib/domain";
-import { BID_STATUS_LABELS, COST_CATEGORY_LABELS, compareBids, type BidInput } from "@/lib/costs";
-import type { AgencyCostRow, BidLineRow, BidRow, CostCategory, JobRow } from "@/lib/database.types";
+import { BID_STATUS_LABELS, COST_CATEGORY_LABELS, bidLinesOf, compareBids, type BidInput } from "@/lib/costs";
+import type { AgencyCostRow, BidLineRow, BidRow, JobRow } from "@/lib/database.types";
 
 export const instant = false;
 
@@ -61,9 +61,8 @@ export default async function BidsPage({ params }: { params: Promise<{ id: strin
     id: b.id,
     vendor: b.vendor,
     status: b.status,
-    lines: Object.fromEntries(
-      lines.filter((l) => l.bid_id === b.id).map((l) => [l.category, Number(l.amount_net)]),
-    ) as Partial<Record<CostCategory, number>>,
+    ...bidLinesOf(lines.filter((l) => l.bid_id === b.id)),
+    discount: b.discount_net == null ? null : Number(b.discount_net),
   }));
   const comparison = compareBids(inputs, { budgetTarget: job.budget_target_net, formatMoney: (n) => money(n) });
   const summary = new Map(comparison.bids.map((s) => [s.id, s]));

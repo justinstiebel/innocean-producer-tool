@@ -7,7 +7,7 @@
   --brand-font: var(--font-sans), "Archivo", ui-sans-serif, -apple-system, "Segoe UI", system-ui, sans-serif;
   --brand-mono: var(--font-mono), "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --brand-ink: #111111;
-  /* INNOCEAN orange. Provisional hue until checked against innocean.com. */
+  /* INNOCEAN orange (confirmed by Justin, 22 Dec). */
   --brand-accent: #e85d1f;
   --accent: var(--brand-accent);
   --on-accent: #ffffff;
@@ -1479,3 +1479,7 @@ button.nda-chip:hover { border-style: solid; }
 .face-grid { display: flex; flex-wrap: wrap; background: none; border: 0; gap: 0; }
 .face-grid > li { flex: 1 1 160px; max-width: 220px; border: 1px solid var(--border); margin: 0 -1px -1px 0; }
 .team-page .glance .gl strong { font-size: 30px; font-weight: 600; letter-spacing: -0.03em; }
+
+.bid-terms { border: 1px solid var(--border); padding: 0 16px; }
+.bid-terms > summary { cursor: pointer; padding: 12px 0; font-weight: 500; font-size: 14px; }
+.bid-terms[open] { padding-bottom: 16px; }

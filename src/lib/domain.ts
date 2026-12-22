@@ -163,7 +163,12 @@ export function parseAmount(input: string): number | null {
 export const JOB_NUMBER_PATTERN = /^[A-Z]{2,10}\d{2}-\d{3,5}$/;
 
 export function normaliseJobNumber(input: string): string {
-  return input.replace(/\s+/g, "").toUpperCase();
+  // Account writes the same number with and without a leading zero
+  // (-501 and -0501): keep one form, at least three digits, so it stays one job.
+  return input
+    .replace(/\s+/g, "")
+    .toUpperCase()
+    .replace(/-(\d+)$/, (_, n: string) => `-${n.replace(/^0+(?=\d{3})/, "")}`);
 }
 
 export const jobSchema = z.object({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bottomLine, compareBids, foldFollowUps, sumLines } from "./costs";
+import { bidLinesOf, bottomLine, compareBids, foldFollowUps, sumLines } from "./costs";
 
 const bids = [
   { id: "a", vendor: "North", status: "received" as const, lines: { crew: 50000, equipment: 20000, post_production: 30000, production_fee: 12000, contingency: 5000 } },
@@ -96,5 +96,17 @@ describe("foldFollowUps", () => {
     );
     expect(bids.map((b) => b.id)).toEqual(["m"]);
     expect(lines.find((l) => l.bid_id === "m")?.amount_net).toBe(1500);
+  });
+});
+
+describe("lines excluded or quoted separately", () => {
+  it("names why a line is empty instead of calling it missing, and subtracts the discount", () => {
+    const a = { id: "a", vendor: "A", status: "received" as const, lines: { crew: 50000, music_sound: 10000 } };
+    const b = { id: "b", vendor: "B", status: "received" as const, ...bidLinesOf([{ category: "crew", amount_net: 52000 }, { category: "music_sound", amount_net: 0, line_status: "separate" }]), discount: 2000 };
+    const c = { id: "c", vendor: "C", status: "received" as const, ...bidLinesOf([{ category: "crew", amount_net: 51000 }, { category: "music_sound", amount_net: 0, line_status: "excluded" }]) };
+    const cmp = compareBids([a, b, c]);
+    expect(cmp.bids[1].flags.find((f) => f.category === "music_sound")?.text).toMatch(/quoted separately/);
+    expect(cmp.bids[2].flags.find((f) => f.category === "music_sound")?.text).toMatch(/excluded by the vendor/);
+    expect(cmp.bids[1].total).toBe(50000);
   });
 });

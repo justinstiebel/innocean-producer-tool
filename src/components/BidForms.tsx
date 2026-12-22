@@ -7,7 +7,7 @@ import type { FormState } from "@/lib/action-helpers";
 import { BID_STATUSES, BID_STATUS_LABELS, COST_CATEGORIES, COST_CATEGORY_LABELS, ON_TOP } from "@/lib/costs";
 import { MAX_FILE_BYTES, formatBytes, formatMoney, parseAmount } from "@/lib/domain";
 import { uploadJobFile } from "@/lib/upload-client";
-import type { BidLineUnit, BidRow, CostCategory } from "@/lib/database.types";
+import type { BidLineStatus, BidLineUnit, BidRow, CostCategory } from "@/lib/database.types";
 import { PrimaryButton } from "./PrimaryButton";
 
 type FileOption = { id: string; name: string };
@@ -118,7 +118,7 @@ export function NewBidForm({ jobId, currency, mainBids = [] }: { jobId: string; 
   );
 }
 
-type Line = { amount: number; note: string | null; unit?: BidLineUnit; quantity?: number | null };
+type Line = { amount: number; note: string | null; unit?: BidLineUnit; quantity?: number | null; line_status?: BidLineStatus };
 
 const UNIT_OPTIONS: { value: BidLineUnit; label: string }[] = [
   { value: "flat", label: "flat" },
@@ -155,7 +155,7 @@ export function BidEditForm({
     return n == null || Number.isNaN(n) ? 0 : n;
   };
   const direct = COST_CATEGORIES.filter((c) => !ON_TOP.includes(c)).reduce((a, c) => a + value(c), 0);
-  const total = COST_CATEGORIES.reduce((a, c) => a + value(c), 0);
+  const total = COST_CATEGORIES.reduce((a, c) => a + value(c), 0) - Number(bid.discount_net ?? 0);
 
   return (
     <form onSubmit={submit} className="stack">
@@ -253,10 +253,16 @@ export function BidEditForm({
                     defaultValue={v(`qty_${c}`, lines[c]?.quantity != null ? String(lines[c]!.quantity) : "")}
                     aria-label={`${COST_CATEGORY_LABELS[c]} how many`}
                   />
-                  <select name={`unit_${c}`} defaultValue={v(`unit_${c}`, lines[c]?.unit ?? "flat")} aria-label={`${COST_CATEGORY_LABELS[c]} counted in`}>
+                  <select
+                    name={`unit_${c}`}
+                    defaultValue={v(`unit_${c}`, lines[c]?.line_status && lines[c]!.line_status !== "quoted" ? lines[c]!.line_status! : lines[c]?.unit ?? "flat")}
+                    aria-label={`${COST_CATEGORY_LABELS[c]} counted in`}
+                  >
                     {UNIT_OPTIONS.map((u) => (
                       <option key={u.value} value={u.value}>{u.label}</option>
                     ))}
+                    <option value="excluded">excluded</option>
+                    <option value="separate">quoted separately</option>
                   </select>
                 </span>
                 <input
@@ -276,13 +282,41 @@ export function BidEditForm({
               <span />
             </div>
             <div className="cost-line total" style={{ borderTop: 0, paddingTop: 0 }}>
-              <span>Total with fee and contingency</span>
+              <span>{bid.discount_net ? "Total after discount" : "Total with fee and contingency"}</span>
               <span className="money">{formatMoney(Math.round(total * 100) / 100, bid.currency)}</span>
               <span />
               <span />
             </div>
           </div>
         </div>
+
+        <details className="bid-terms" open={Boolean(bid.offer_valid_until || bid.discount_net || bid.weather_day_net || bid.payment_terms || bid.exclusions)}>
+          <summary>Terms from the bid letter</summary>
+          <div className="stack-sm">
+            <div className="row" style={{ alignItems: "flex-end" }}>
+              <label style={{ flex: "1 1 150px" }}>
+                Offer valid until
+                <input name="offer_valid_until" type="date" defaultValue={v("offer_valid_until", bid.offer_valid_until ?? "")} />
+              </label>
+              <label style={{ flex: "1 1 150px" }}>
+                Discount, net
+                <input name="discount_net" inputMode="decimal" placeholder="0" defaultValue={v("discount_net", bid.discount_net != null ? String(bid.discount_net) : "")} />
+              </label>
+              <label style={{ flex: "1 1 150px" }}>
+                Weather day, net
+                <input name="weather_day_net" inputMode="decimal" placeholder="Not quoted" defaultValue={v("weather_day_net", bid.weather_day_net != null ? String(bid.weather_day_net) : "")} />
+              </label>
+            </div>
+            <label>
+              Payment terms
+              <input name="payment_terms" maxLength={1000} placeholder="e.g. 50 % on award, 50 % on delivery" defaultValue={v("payment_terms", bid.payment_terms ?? "")} />
+            </label>
+            <label>
+              Not included
+              <textarea name="exclusions" rows={2} maxLength={4000} placeholder="What the bid letter leaves out" defaultValue={v("exclusions", bid.exclusions ?? "")} />
+            </label>
+          </div>
+        </details>
 
         <label>
           Notes

@@ -32,7 +32,7 @@ import {
   personName,
   seesAllJobs,
 } from "@/lib/domain";
-import { bottomLine, compareBids, foldFollowUps, type BidInput } from "@/lib/costs";
+import { bidLinesOf, bottomLine, compareBids, foldFollowUps, type BidInput } from "@/lib/costs";
 import { formatWhen } from "@/lib/timings";
 import { buyoutStatus, todayIso } from "@/lib/buyouts";
 import type {
@@ -42,7 +42,6 @@ import type {
   BidRow,
   BriefKind,
   BuyoutRow,
-  CostCategory,
   FileKind,
   JobMemberRow,
   JobRow,
@@ -175,9 +174,8 @@ export default async function JobPage({
       id: b.id,
       vendor: b.vendor,
       status: b.status,
-      lines: Object.fromEntries(lines.filter((l) => l.bid_id === b.id).map((l) => [l.category, Number(l.amount_net)])) as Partial<
-        Record<CostCategory, number>
-      >,
+      ...bidLinesOf(lines.filter((l) => l.bid_id === b.id)),
+      discount: b.discount_net == null ? null : Number(b.discount_net),
     }));
     const summaries = compareBids(inputs, { budgetTarget: job.budget_target_net }).bids.filter((s) => s.total > 0);
     const line = bottomLine(summaries, agencyCosts.map((c) => Number(c.amount_net)), job.budget_target_net);
