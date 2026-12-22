@@ -217,6 +217,22 @@ export async function deleteBid(form: FormData): Promise<void> {
   redirect(`/jobs/${jobId.data}/bids`);
 }
 
+// Marks a production company's NDA as signed (today) or not signed.
+export async function setBidNda(form: FormData): Promise<void> {
+  const { supabase, profile, limited } = await signedInWriter();
+  const jobId = uuid.safeParse(str(form, "job_id"));
+  const bidId = uuid.safeParse(str(form, "bid_id"));
+  if (limited || !jobId.success || !bidId.success) return;
+  const signed = str(form, "signed") === "1";
+  const { error } = await supabase
+    .from("bids")
+    .update({ nda_signed_on: signed ? new Date().toISOString().slice(0, 10) : null })
+    .eq("id", bidId.data)
+    .eq("job_id", jobId.data);
+  if (error) dbError(error.message, { action: "setBidNda", user: profile.id });
+  revalidatePath(`/jobs/${jobId.data}`, "layout");
+}
+
 // ---------------------------------------------------------------------------
 // Agency own costs
 // ---------------------------------------------------------------------------

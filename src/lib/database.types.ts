@@ -122,6 +122,7 @@ export type BidRow = {
   vendor: string;
   director: string | null;
   executive_producer: string | null;
+  nda_signed_on: string | null;
   status: BidStatus;
   currency: string;
   received_on: string | null;
@@ -362,7 +363,7 @@ export type Database = {
       bids: Table<
         BidRow,
         Partial<Omit<BidRow, "job_id" | "vendor">> & { job_id: string; vendor: string },
-        Partial<Pick<BidRow, "vendor" | "director" | "executive_producer" | "status" | "currency" | "received_on" | "notes" | "file_id" | "kind" | "follows_bid_id">>
+        Partial<Pick<BidRow, "vendor" | "director" | "executive_producer" | "status" | "currency" | "received_on" | "notes" | "file_id" | "kind" | "follows_bid_id" | "nda_signed_on">>
       >;
       bid_lines: Table<
         BidLineRow,

@@ -58,7 +58,7 @@ export function rulesFor(r: JobRows, today: string, canSeeCosts: boolean, now = 
     budget: r.job.budget_target_net,
     currentCost,
     awarded: Boolean(basis),
-    mainBids: cmp.bids.map((s) => ({ vendor: s.vendor, status: s.status, total: s.total, hasFile: Boolean(r.bids.find((b) => b.id === s.id)?.file_id) })),
+    mainBids: cmp.bids.map((s) => ({ vendor: s.vendor, status: s.status, total: s.total, hasFile: Boolean(r.bids.find((b) => b.id === s.id)?.file_id), nda: Boolean(r.bids.find((b) => b.id === s.id)?.nda_signed_on) })),
     bidMode: r.job.bidding_mode,
     briefs: {
       creative: Boolean(latest("creative_brief")),

@@ -398,6 +398,11 @@ let northUrl;
   await p.waitForSelector("text=Bid saved.");
   await p.goto(`${jobUrl}/bids`);
   await p.waitForSelector("#bottom-line >> text=North Films (awarded)");
+  // NDA first: a production company's NDA is marked signed on its bid.
+  const ndaRow = p.locator('.bid-list > li:has(a:text-is("North Films"))');
+  await ndaRow.locator('button.nda-chip:has-text("NDA needed")').click();
+  await ndaRow.locator('button.nda-chip:has-text("NDA ✓")').waitFor();
+  ok("a production company's NDA is marked signed on its bid");
   await shot(p, "11-bids");
   ok("awarding a bid makes it the bottom line");
 
