@@ -1512,3 +1512,22 @@ button.quiet.sub-button { height: 24px; padding: 0 6px; font-size: 12px; }
   .cost-name button.sub-button { opacity: 0; transition: opacity 120ms; }
   .cost-line:hover .cost-name button.sub-button, .cost-line:focus-within .cost-name button.sub-button { opacity: 1; }
 }
+
+/* Vendors: who pitches and the creative leads behind each kind of content. */
+.vendor-list { list-style: none; margin: 0; padding: 0; }
+.vendor { padding: 14px 20px; border-top: 1px solid var(--border); display: grid; gap: 8px; }
+.vendor:first-child { border-top: 0; }
+.vendor.is-out { opacity: 0.55; }
+.vendor-main { display: grid; gap: 6px; }
+.vendor-contact { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.vendor-contact a { display: inline-flex; align-items: center; gap: 4px; }
+.lead-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14px; }
+.lead-accepted { font-weight: 600; }
+.lead-accepted .lead-status { color: var(--good); font-weight: 500; }
+.lead-declined { color: var(--faint); text-decoration: line-through; }
+.lead-declined .lead-status { text-decoration: none; }
+.lead-edit { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+@media (max-width: 640px) { .lead-edit { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.tag.tone-good { color: var(--good); border-color: color-mix(in srgb, var(--good) 35%, var(--border)); }
+.tag.tone-info { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.tag.tone-muted { color: var(--faint); }

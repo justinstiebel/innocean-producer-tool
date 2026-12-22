@@ -1,3 +1,4 @@
+import type { JobVendorRow } from "./vendors";
 // Types for the database schema in supabase/migrations.
 // Written by hand to match `supabase gen types typescript`; regenerate
 // with the Supabase CLI once a project is linked.
@@ -407,6 +408,11 @@ export type Database = {
         FreelancerBookingRow,
         Pick<FreelancerBookingRow, "freelancer_id" | "job_id" | "days_sold" | "buy_rate" | "sell_rate"> & Partial<Pick<FreelancerBookingRow, "starts_on" | "ends_on" | "days_worked" | "notes">>,
         Partial<Pick<FreelancerBookingRow, "starts_on" | "ends_on" | "days_sold" | "days_worked" | "buy_rate" | "sell_rate" | "notes">>
+      >;
+      job_vendors: Table<
+        JobVendorRow,
+        Pick<JobVendorRow, "job_id" | "company"> & Partial<Pick<JobVendorRow, "content_type" | "status" | "contact_name" | "contact_email" | "contact_phone" | "leads" | "notes">>,
+        Partial<Pick<JobVendorRow, "company" | "content_type" | "status" | "contact_name" | "contact_email" | "contact_phone" | "leads" | "notes">>
       >;
       timings: Table<
         TimingRow,

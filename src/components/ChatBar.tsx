@@ -7,15 +7,16 @@ import type { JobStatus } from "@/lib/database.types";
 export type ChatSetup = { on: boolean; head: boolean; jobs: { id: string; status: JobStatus; currency: string }[] };
 
 const JOB_SECTION: Record<string, { greeting: string; starters: string[]; placeholder: string }> = {
-  "": { greeting: "What's happening on this job?", starters: ["What's missing?", "What's next?", "Plan the shoot"], placeholder: "Tell the job what's happening…" },
-  briefs: { greeting: "Anything new on the briefs?", starters: ["What's missing from the brief?", "Questions for the client"], placeholder: "Tell it what changed in the brief…" },
-  treatments: { greeting: "Questions on the treatments?", starters: ["What does each treatment need?", "Draft notes to the directors"], placeholder: "Ask about the treatments…" },
-  bids: { greeting: "Anything on the bids?", starters: ["Where are the bids apart?", "Benchmark against past jobs"], placeholder: "Tell it about a bid…" },
-  timings: { greeting: "Anything moving on the timings?", starters: ["Is the plan safe if it rains?", "What date is missing?"], placeholder: "e.g. PPM moved to Thursday 10:00" },
-  buyouts: { greeting: "Anything on usage and buyouts?", starters: ["What runs out soon?", "Draft a renewal note"], placeholder: "Ask about usage and buyouts…" },
-  team: { greeting: "Anything on the team?", starters: ["Who has room for this?"], placeholder: "Ask about the team on this job…" },
-  client: { greeting: "Getting ready for the client?", starters: ["What will the client ask?"], placeholder: "Ask how to present it…" },
-  files: { greeting: "Looking for something?", starters: ["Which is the latest brief?"], placeholder: "Ask about the files…" },
+  "": { greeting: "What's happening on this job?", starters: ["What's missing?", "What's next?", "Plan the shoot"], placeholder: "Vibe with me…" },
+  briefs: { greeting: "Anything new on the briefs?", starters: ["What's missing from the brief?", "Questions for the client"], placeholder: "What if the brief changed…" },
+  treatments: { greeting: "Questions on the treatments?", starters: ["What does each treatment need?", "Draft notes to the directors"], placeholder: "Vibe with me on the treatments…" },
+  bids: { greeting: "Anything on the bids?", starters: ["Where are the bids apart?", "Benchmark against past jobs"], placeholder: "What if we went with…" },
+  timings: { greeting: "Anything moving on the timings?", starters: ["Is the plan safe if it rains?", "What date is missing?"], placeholder: "What if the shoot moves…" },
+  buyouts: { greeting: "Anything on usage and buyouts?", starters: ["What runs out soon?", "Draft a renewal note"], placeholder: "Vibe with me on usage…" },
+  team: { greeting: "Anything on the team?", starters: ["Who has room for this?"], placeholder: "Vibe with me on the team…" },
+  client: { greeting: "Getting ready for the client?", starters: ["What will the client ask?"], placeholder: "What if the client asks…" },
+  vendors: { greeting: "Who's pitching on this one?", starters: ["Who else could pitch?", "Draft the invitations"], placeholder: "e.g. Invite North Films, Ida Nord directing…" },
+  files: { greeting: "Looking for something?", starters: ["Which is the latest brief?"], placeholder: "Vibe with me…" },
 };
 
 // The chat bar: always at the bottom, on every page, like a play bar. It
@@ -66,7 +67,7 @@ export function ChatBar({ setup }: { setup: ChatSetup }) {
         endpoint="/overview/studio"
         label="Ask about all jobs"
         greeting="What would you like to know across the jobs?"
-        placeholder="Ask about any job or anyone…"
+        placeholder="Vibe with me across the jobs…"
         starters={["What needs me this week?", "Who has room next month?", "Any shoot clashes?"]}
       />
     );
