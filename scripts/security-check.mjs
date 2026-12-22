@@ -18,6 +18,7 @@ if (!SECRET || !PUBLISHABLE) throw new Error("Set SUPABASE_SECRET_KEY and SUPABA
 if (!/^http:\/\/(localhost|127\.0\.0\.1)/.test(APP)) throw new Error("Only run this against a local app.");
 
 const run = Date.now().toString(36);
+const jobNumber = `SEC26-${String(Date.now()).slice(-5)}`;
 const admin = createClient(API, SECRET, { auth: { persistSession: false } });
 const anon = createClient(API, PUBLISHABLE, { auth: { persistSession: false } });
 let passed = 0;
@@ -153,10 +154,16 @@ let jobUrl;
   await p.fill('input[name="client"]', "' OR 1=1 --");
   await p.fill('input[name="job_number"]', `SEC-${run}'; drop table jobs; --`);
   await p.click("text=Create job");
+  await p.waitForSelector("text=Use the job number as Account issues it"); // the hostile number is refused
+  assert.match(p.url(), /\/jobs\/new/);
+  await p.fill('input[name="title"]', `<img src=x onerror="window.__xss=1"><script>window.__xss=1</script>`);
+  await p.fill('input[name="client"]', "' OR 1=1 --");
+  await p.fill('input[name="job_number"]', jobNumber);
+  await p.click("text=Create job");
   await p.waitForURL(/\/jobs\/[0-9a-f-]{36}$/);
   jobUrl = p.url();
   await p.goto(`${APP}/jobs`);
-  await p.waitForSelector(`text=SEC-${run}`);
+  await p.waitForSelector(`text=${jobNumber}`);
   assert.equal(await p.evaluate(() => window.__xss), undefined);
   await p.goto(jobUrl);
   assert.equal(await p.evaluate(() => window.__xss), undefined);
@@ -188,7 +195,7 @@ let jobUrl;
 
 // --- Uploads -------------------------------------------------------------------------
 {
-  await p.goto(jobUrl);
+  await p.goto(`${jobUrl}/files`);
   await p.selectOption('form:has(input[type="file"]) select', "bid");
   await p.setInputFiles('input[type="file"]', { name: "invoice.html", mimeType: "text/html", buffer: Buffer.from("<script>alert(1)</script>") });
   await p.click('button:has-text("Upload")');
@@ -215,7 +222,7 @@ let jobUrl;
   assert.equal(dlO.status(), 404);
   await outsider.page.goto(jobUrl);
   const seen = await outsider.page.content();
-  assert.doesNotMatch(seen, new RegExp(`SEC-${run}`));
+  assert.doesNotMatch(seen, new RegExp(jobNumber));
   assert.doesNotMatch(seen, /Bid A\.pdf/);
   assert.match(seen, /404|not found|could not be found/i);
   ok("someone not on the job gets 404 for the job and its file (IDOR)");
@@ -237,7 +244,7 @@ let jobUrl;
 // --- Error messages -------------------------------------------------------------------
 {
   const r = await fetch(`${APP}/jobs/not-a-real-id`, { headers: { cookie: (await producer.context.cookies()).map((c) => `${c.name}=${c.value}`).join("; ") } });
-  const body = await r.text();
+  const body = (await r.text()).replace(/\bstack-(sm|lg)\b/g, ""); // our own CSS class names
   assert.doesNotMatch(body, /at .*\.(ts|js):\d+|PostgrestError|stack/i);
   ok("errors show no stack traces or database details");
 }

@@ -1,6 +1,7 @@
 import "server-only";
 import type { createClient } from "@/lib/supabase/server";
 import { costsOf } from "@/lib/job-rules";
+import { splitSections } from "@/lib/sheet";
 import type { AgencyCostRow, BidLineRow, BidRow, BuyoutProposalRow, BuyoutRow, FreelancerBookingRow, JobRow } from "@/lib/database.types";
 import type { WhatIfBid } from "./bids";
 import type { MarginBase } from "./margin";
@@ -8,7 +9,7 @@ import { monthsBetween, type Right } from "./usage";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
 
-export function toWhatIfBid(b: Pick<BidRow, "id" | "vendor" | "director" | "shoot_city" | "shoot_country" | "shoot_days" | "discount_net">, lines: Pick<BidLineRow, "bid_id" | "category" | "amount_net" | "line_status" | "detail">[]): WhatIfBid {
+export function toWhatIfBid(b: Pick<BidRow, "id" | "vendor" | "director" | "shoot_city" | "shoot_country" | "shoot_days" | "discount_net" | "dop" | "shoot_format" | "weather_day_net">, lines: Pick<BidLineRow, "bid_id" | "category" | "amount_net" | "line_status" | "detail">[]): WhatIfBid {
   return {
     id: b.id,
     vendor: b.vendor,
@@ -16,8 +17,10 @@ export function toWhatIfBid(b: Pick<BidRow, "id" | "vendor" | "director" | "shoo
     city: b.shoot_city || b.shoot_country || null,
     days: b.shoot_days == null ? null : Number(b.shoot_days),
     discount: Number(b.discount_net ?? 0),
-    lines: lines
-      .filter((l) => l.bid_id === b.id)
+    dop: b.dop,
+    format: b.shoot_format,
+    weatherDay: b.weather_day_net == null ? null : Number(b.weather_day_net),
+    lines: splitSections(lines.filter((l) => l.bid_id === b.id))
       .map((l) => ({ category: l.category, amount: Number(l.amount_net), status: l.line_status ?? "quoted", detail: l.detail })),
   };
 }

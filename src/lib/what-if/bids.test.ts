@@ -84,7 +84,7 @@ describe("what if: bids", () => {
 
   it("names gaps and fills them only when asked", () => {
     const thin = bid("Thin", "Lisbon", 4, [line("crew", [d("Gaffer", 4, 500)]), line("post_production", 0, "separate")]);
-    expect(of(whatIfBids([bcn, lju, thin], AS_BID), "Thin").gaps).toEqual(["travel", "post_production"]);
+    expect(of(whatIfBids([bcn, lju, thin], AS_BID), "Thin").gaps).toEqual(["post_production", "travel"]);
     expect(of(whatIfBids([bcn, lju, thin], { ...AS_BID, fillGaps: true }), "Thin")).toMatchObject({ after: 2000 + 18000 + 32500, assumed: 50500 });
   });
 

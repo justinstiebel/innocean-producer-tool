@@ -1,11 +1,13 @@
 import { notFound } from "next/navigation";
 import { Lock } from "lucide-react";
+import { BidSheet } from "@/components/BidSheet";
 import { PrintButton } from "@/components/PrintButton";
 import { requireUser } from "@/lib/session";
 import { canSeeCosts, formatMoney, seesAllJobs } from "@/lib/domain";
-import { COST_CATEGORIES, COST_CATEGORY_LABELS, foldFollowUps, sumLines } from "@/lib/costs";
+import { foldFollowUps } from "@/lib/costs";
+import { additionalCosts, sheetColumn, sheetOrder } from "@/lib/sheet";
 import { readSummary } from "@/lib/treatments";
-import type { AgencyCostRow, BidLineRow, BidLineStatus, BidRow, CostCategory, JobRow, TreatmentRow } from "@/lib/database.types";
+import type { AgencyCostRow, BidLineRow, BidRow, JobRow, TreatmentRow } from "@/lib/database.types";
 
 export const instant = false;
 
@@ -46,40 +48,24 @@ export default async function ClientViewPage({ params }: { params: Promise<{ id:
   const lines = folded.lines;
   const treatments = (tData ?? []) as TreatmentRow[];
   const agencyRows = ((costData ?? []) as AgencyCostRow[]).sort((a, b) => a.position - b.position);
-  const feeTotal = Math.round(agencyRows.filter((a) => a.kind !== "cost").reduce((t, c) => t + Number(c.amount_net), 0) * 100) / 100;
   const agency = Math.round(agencyRows.reduce((a, c) => a + Number(c.amount_net), 0) * 100) / 100;
   const money = (n: number | null) => formatMoney(n, job.currency);
 
   // Options: bids with figures that are still in play; the awarded one first.
-  const options = folded.bids
+  const options = sheetOrder(folded.bids)
     .filter((b) => b.status !== "declined" && b.status !== "invited")
     .map((b) => {
       const own = lines.filter((l) => l.bid_id === b.id);
-      const amounts = Object.fromEntries(
-        own.filter((l) => (l.line_status ?? "quoted") === "quoted").map((l) => [l.category, Number(l.amount_net)]),
-      ) as Partial<Record<CostCategory, number>>;
-      const status = Object.fromEntries(own.map((l) => [l.category, l.line_status ?? "quoted"])) as Partial<Record<CostCategory, BidLineStatus>>;
-      const discount = b.discount_net == null ? 0 : Number(b.discount_net);
+      // Notes on a line are the producer's own; the client never sees them.
+      const sheet = sheetColumn(b, own.map((l) => ({ ...l, note: null })), { comments: b.exclusions ? `Not included: ${b.exclusions}` : null });
       const treatment =
         treatments.find((t) => t.bid_id === b.id) ??
         treatments.find((t) => t.vendor.trim().toLowerCase() === b.vendor.trim().toLowerCase());
-      const gross = sumLines(amounts);
-      return { bid: b, amounts, status, gross, discount, production: gross - discount, summary: treatment ? readSummary(treatment.summary) : null };
+      return { bid: b, sheet, production: sheet.total, summary: treatment ? readSummary(treatment.summary) : null };
     })
-    .filter((o) => o.gross > 0)
+    .filter((o) => o.sheet.costs > 0)
     .sort((a, b) => Number(b.bid.status === "awarded") - Number(a.bid.status === "awarded"));
-  const rows = COST_CATEGORIES.filter((c) => options.some((o) => o.status[c] != null));
-  const anyDiscount = options.some((o) => o.discount > 0);
-  const allFacts: { label: string; value: (b: BidRow) => string | null }[] = [
-    { label: "Director", value: (b) => b.director },
-    { label: "Shoot", value: (b) => [b.shoot_country, b.shoot_days ? `${b.shoot_days} ${b.shoot_days === 1 ? "day" : "days"}` : null].filter(Boolean).join(", ") || null },
-    { label: "Offer valid until", value: (b) => (b.offer_valid_until ? new Date(b.offer_valid_until).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : null) },
-  ];
-  const facts = allFacts.filter((f) => options.some((o) => f.value(o.bid)));
-  const lineText = (o: (typeof options)[number], c: CostCategory) =>
-    o.status[c] === "excluded" ? "Not included" : o.status[c] === "separate" ? "Quoted separately" : o.amounts[c] != null ? money(o.amounts[c]!) : "–";
   const letter = (i: number) => String.fromCharCode(65 + i);
-  const anyNotIncluded = options.some((o) => o.bid.exclusions);
 
   return (
     <>
@@ -148,94 +134,14 @@ export default async function ClientViewPage({ params }: { params: Promise<{ id:
                 {job.campaign && <div><dt>Project</dt><dd>{job.campaign}</dd></div>}
                 {producers && <div><dt>Producer</dt><dd>{producers}</dd></div>}
               </dl>
-              <div className="table-wrap section-body">
-                <table className="compare">
-                  <thead>
-                    <tr>
-                      <th scope="col"> </th>
-                      {options.map((o, i) => <th key={o.bid.id} scope="col">Option {letter(i)} · {o.bid.vendor}</th>)}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {facts.map((f) => (
-                      <tr key={f.label} className="sheet-fact">
-                        <th scope="row">{f.label}</th>
-                        {options.map((o) => <td key={o.bid.id}>{f.value(o.bid) ?? "–"}</td>)}
-                      </tr>
-                    ))}
-                    {rows.map((c) => (
-                      <tr key={c}>
-                        <th scope="row" style={{ fontWeight: 400 }}>{COST_CATEGORY_LABELS[c]}</th>
-                        {options.map((o) => <td key={o.bid.id} className={o.status[c] && o.status[c] !== "quoted" ? "none" : undefined}>{lineText(o, c)}</td>)}
-                      </tr>
-                    ))}
-                    <tr className="sheet-sub">
-                      <th scope="row">Production costs</th>
-                      {options.map((o) => <td key={o.bid.id}>{money(o.gross)}</td>)}
-                    </tr>
-                    {anyDiscount && (
-                      <tr>
-                        <th scope="row" style={{ fontWeight: 400 }}>Discount</th>
-                        {options.map((o) => <td key={o.bid.id}>{o.discount > 0 ? `(${money(o.discount)})` : "–"}</td>)}
-                      </tr>
-                    )}
-                    {anyDiscount && (
-                      <tr className="sheet-sub">
-                        <th scope="row">Production total</th>
-                        {options.map((o) => <td key={o.bid.id}>{money(o.production)}</td>)}
-                      </tr>
-                    )}
-                    <tr>
-                      <th scope="row" style={{ fontWeight: 400 }}>Weather day</th>
-                      {options.map((o) => <td key={o.bid.id} className="none">{o.bid.weather_day_net != null ? `${money(Number(o.bid.weather_day_net))}, not included` : "Not included"}</td>)}
-                    </tr>
-                    {agencyRows.length > 0 && (
-                      <>
-                        <tr className="sheet-group">
-                          <th scope="row" colSpan={options.length + 1}>Additional costs, agency</th>
-                        </tr>
-                        {agencyRows.filter((a) => a.kind === "cost").map((a) => (
-                          <tr key={a.id}>
-                            <th scope="row" style={{ fontWeight: 400 }}>{a.label}</th>
-                            {options.map((o) => <td key={o.bid.id}>{money(Number(a.amount_net))}</td>)}
-                          </tr>
-                        ))}
-                        {feeTotal !== 0 && (
-                          <tr>
-                            <th scope="row" style={{ fontWeight: 400 }}>Agency fee and markup</th>
-                            {options.map((o) => <td key={o.bid.id}>{money(feeTotal)}</td>)}
-                          </tr>
-                        )}
-                      </>
-                    )}
-                  </tbody>
-                  <tfoot>
-                    <tr className="sheet-total">
-                      <td>Total, net</td>
-                      {options.map((o) => <td key={o.bid.id}>{money(o.production + agency)}</td>)}
-                    </tr>
-                    {job.budget_target_net != null && (
-                      <tr className="sub-row">
-                        <td>Against budget of {money(job.budget_target_net)}</td>
-                        {options.map((o) => {
-                          const left = job.budget_target_net! - (o.production + agency);
-                          return <td key={o.bid.id}>{left >= 0 ? `${money(left)} under` : `${money(-left)} over`}</td>;
-                        })}
-                      </tr>
-                    )}
-                  </tfoot>
-                </table>
-              </div>
-              {anyNotIncluded && (
-                <div className="sheet-notes">
-                  {options.filter((o) => o.bid.exclusions).map((o) => (
-                    <p key={o.bid.id} className="small"><strong>Not included, Option {letter(options.indexOf(o))}:</strong> {o.bid.exclusions}</p>
-                  ))}
-                </div>
-              )}
-              <div className="sheet-approve">
-                <span>Approved:</span><span className="sheet-line" /><span>Date:</span><span className="sheet-line short" />
-              </div>
+              <BidSheet
+                cols={options.map((o, i) => ({ ...o.sheet, vendor: `Option ${letter(i)} · ${o.bid.vendor}` }))}
+                currency={job.currency}
+                extras={additionalCosts(agencyRows, options.map((o) => o.bid.id), { foldFee: true })}
+                budget={job.budget_target_net == null ? null : Number(job.budget_target_net)}
+                details={false}
+                approve
+              />
             </section>
           </>
         )}

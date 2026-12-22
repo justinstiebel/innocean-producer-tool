@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import { createBid, updateBid } from "@/app/jobs/work-actions";
 import type { FormState } from "@/lib/action-helpers";
 import { BID_STATUSES, BID_STATUS_LABELS, COST_CATEGORIES, COST_CATEGORY_LABELS, ON_TOP } from "@/lib/costs";
+import { sheetSection, subOf } from "@/lib/sheet";
 import { MAX_FILE_BYTES, formatBytes, formatMoney, parseAmount } from "@/lib/domain";
 import { uploadJobFile } from "@/lib/upload-client";
 import type { BidLineStatus, BidLineUnit, BidRow, BidSubLine, CostCategory } from "@/lib/database.types";
@@ -119,7 +120,7 @@ export function NewBidForm({ jobId, currency, mainBids = [] }: { jobId: string; 
 }
 
 type Line = { amount: number; note: string | null; unit?: BidLineUnit; quantity?: number | null; line_status?: BidLineStatus; detail?: BidSubLine[] | null };
-type DraftSub = { label: string; qty: string; rate: string };
+type DraftSub = { label: string; qty: string; rate: string; sub?: string; code?: string };
 const subAmount = (d: DraftSub) => {
   const q = parseAmount(d.qty || "1");
   const r = parseAmount(d.rate);
@@ -163,13 +164,13 @@ export function BidEditForm({
     const out: Partial<Record<CostCategory, DraftSub[]>> = {};
     for (const c of COST_CATEGORIES) {
       const d = lines[c]?.detail;
-      if (d?.length) out[c] = d.map((x) => ({ label: x.label, qty: String(x.qty), rate: String(x.rate) }));
+      if (d?.length) out[c] = d.map((x) => ({ label: x.label, qty: String(x.qty), rate: String(x.rate), sub: x.sub ?? subOf(c, x) ?? undefined, code: x.code }));
     }
     return out;
   });
   const setSub = (c: CostCategory, i: number, patch: Partial<DraftSub>) =>
     setSubs((s) => ({ ...s, [c]: (s[c] ?? []).map((d, j) => (j === i ? { ...d, ...patch } : d)) }));
-  const addSub = (c: CostCategory) => setSubs((s) => ({ ...s, [c]: [...(s[c] ?? []), { label: "", qty: "1", rate: "" }] }));
+  const addSub = (c: CostCategory) => setSubs((s) => ({ ...s, [c]: [...(s[c] ?? []), { label: "", qty: "1", rate: "", sub: sheetSection(c)?.subs[0]?.key }] }));
   const dropSub = (c: CostCategory, i: number) => setSubs((s) => ({ ...s, [c]: (s[c] ?? []).filter((_, j) => j !== i) }));
   const subSum = (c: CostCategory) => Math.round(filled(subs[c]).reduce((a, d) => a + subAmount(d), 0) * 100) / 100;
   const value = (c: CostCategory) => {
@@ -233,6 +234,20 @@ export function BidEditForm({
           </label>
         </div>
         <div className="row" style={{ alignItems: "flex-end" }}>
+          <label style={{ flex: "2 1 160px" }}>
+            DOP
+            <input name="dop" maxLength={120} placeholder="TBD" defaultValue={v("dop", bid.dop ?? "")} />
+          </label>
+          <label style={{ flex: "2 1 160px" }}>
+            Shoot dates
+            <input name="shoot_dates" maxLength={80} placeholder="e.g. 11 to 14 Feb" defaultValue={v("shoot_dates", bid.shoot_dates ?? "")} />
+          </label>
+          <label style={{ flex: "1 1 120px" }}>
+            Format
+            <input name="shoot_format" maxLength={80} placeholder="e.g. Digital / 4K" defaultValue={v("shoot_format", bid.shoot_format ?? "")} />
+          </label>
+        </div>
+        <div className="row" style={{ alignItems: "flex-end" }}>
           {!readOnly && (
             <label style={{ flex: "2 1 240px" }}>
               {files.length ? "Upload a new bid file" : "Bid file"}
@@ -263,7 +278,7 @@ export function BidEditForm({
               <div className="cost-line">
                 <span className="cost-name">
                   <label htmlFor={`line_${c}`} style={{ fontWeight: ON_TOP.includes(c) ? 500 : 400 }}>
-                    {COST_CATEGORY_LABELS[c]}
+                    {sheetSection(c) ? `${sheetSection(c)!.no}. ` : ""}{COST_CATEGORY_LABELS[c]}
                   </label>
                   {!readOnly && !subs[c]?.length && (
                     <button type="button" className="quiet sub-button" onClick={() => addSub(c)} aria-label={`Break down ${COST_CATEGORY_LABELS[c]} into lines`}>
@@ -310,11 +325,18 @@ export function BidEditForm({
                   aria-label={`${COST_CATEGORY_LABELS[c]} note`}
                 />
               </div>
-              <input type="hidden" name={`detail_${c}`} value={filled(subs[c]).length ? JSON.stringify(filled(subs[c]).map((d) => ({ label: d.label.trim(), qty: parseAmount(d.qty || "1") ?? 0, rate: parseAmount(d.rate) ?? 0 }))) : ""} />
+              <input type="hidden" name={`detail_${c}`} value={filled(subs[c]).length ? JSON.stringify(filled(subs[c]).map((d) => ({ label: d.label.trim(), qty: parseAmount(d.qty || "1") ?? 0, rate: parseAmount(d.rate) ?? 0, ...(d.sub ? { sub: d.sub } : {}), ...(d.code ? { code: d.code } : {}) }))) : ""} />
               {Boolean(subs[c]?.length) && (
+                <details className="sub-fold" open={subs[c]!.length <= 12}>
+                <summary>{subs[c]!.length} {subs[c]!.length === 1 ? "line" : "lines"}</summary>
                 <div className="sub-lines" aria-label={`${COST_CATEGORY_LABELS[c]} lines`}>
                   {subs[c]!.map((d, i) => (
-                    <div key={i} className="sub-line">
+                    <div key={i} className={`sub-line${sheetSection(c)?.subs.length ? " lettered" : ""}`}>
+                      {Boolean(sheetSection(c)?.subs.length) && (
+                        <select value={d.sub ?? ""} disabled={readOnly} onChange={(e) => setSub(c, i, { sub: e.target.value })} aria-label="Row on the bid sheet">
+                          {sheetSection(c)!.subs.map((r) => <option key={r.key} value={r.key}>{r.key}) {r.label}</option>)}
+                        </select>
+                      )}
                       <input value={d.label} maxLength={120} placeholder="e.g. Director" readOnly={readOnly} onChange={(e) => setSub(c, i, { label: e.target.value })} aria-label="Line" />
                       <input value={d.qty} inputMode="decimal" placeholder="1" readOnly={readOnly} onChange={(e) => setSub(c, i, { qty: e.target.value })} aria-label="How many" />
                       <input value={d.rate} inputMode="decimal" placeholder="Rate" readOnly={readOnly} onChange={(e) => setSub(c, i, { rate: e.target.value })} aria-label="Rate" />
@@ -328,6 +350,7 @@ export function BidEditForm({
                     <button type="button" className="quiet sub-button" onClick={() => addSub(c)}>Add a line</button>
                   )}
                 </div>
+                </details>
               )}
               </div>
             ))}
@@ -363,6 +386,10 @@ export function BidEditForm({
                 <input name="weather_day_net" inputMode="decimal" placeholder="Not quoted" defaultValue={v("weather_day_net", bid.weather_day_net != null ? String(bid.weather_day_net) : "")} />
               </label>
             </div>
+            <label>
+              2nd year buyouts and usage rights, optional, net
+              <input name="second_year_net" inputMode="decimal" placeholder="Not quoted" defaultValue={v("second_year_net", bid.second_year_net != null ? String(bid.second_year_net) : "")} />
+            </label>
             <label>
               Payment terms
               <input name="payment_terms" maxLength={1000} placeholder="e.g. 50 % on award, 50 % on delivery" defaultValue={v("payment_terms", bid.payment_terms ?? "")} />

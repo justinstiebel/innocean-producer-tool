@@ -1,7 +1,8 @@
 // Bid comparison, savings flags and the bottom line.
 // Pure functions: no database, no React, so they are easy to test.
 
-import type { BidStatus, BriefKind, CostCategory } from "./database.types";
+import type { BidLineRow, BidStatus, BidSubLine, BriefKind, CostCategory } from "./database.types";
+import { SHEET_SECTIONS, lineAmount, splitSections } from "./sheet";
 
 // In the order the work happens: the agency creative brief, then the production brief.
 export const BRIEF_KINDS: BriefKind[] = ["creative_brief", "production_brief", "client_brief"];
@@ -28,37 +29,14 @@ export const BID_STATUS_LABELS: Record<BidStatus, string> = {
   declined: "Declined",
 };
 
-export const COST_CATEGORIES: CostCategory[] = [
-  "pre_production",
-  "crew",
-  "talent",
-  "equipment",
-  "studio_location",
-  "art_wardrobe",
-  "travel",
-  "post_production",
-  "music_sound",
-  "insurance",
-  "other",
-  "production_fee",
-  "contingency",
-];
+// Rows 1 to 14 of the triple bid sheet, in its order, then what comes on top.
+export const COST_CATEGORIES: CostCategory[] = [...SHEET_SECTIONS.map((x) => x.category), "production_fee", "contingency"];
 
-export const COST_CATEGORY_LABELS: Record<CostCategory, string> = {
-  pre_production: "Pre-production",
-  crew: "Crew",
-  talent: "Talent and casting",
-  equipment: "Camera, light, grip",
-  studio_location: "Studio and locations",
-  art_wardrobe: "Art department and wardrobe",
-  travel: "Travel and catering",
-  post_production: "Post-production",
-  music_sound: "Music and sound",
-  insurance: "Insurance and legal",
-  other: "Other",
-  production_fee: "Production fee",
+export const COST_CATEGORY_LABELS = {
+  ...Object.fromEntries(SHEET_SECTIONS.map((x) => [x.category, x.label])),
+  production_fee: "Profit & Markup",
   contingency: "Contingency",
-};
+} as Record<CostCategory, string>;
 
 // Fee and contingency are charged on top of the direct costs.
 export const ON_TOP: CostCategory[] = ["production_fee", "contingency"];
@@ -83,10 +61,10 @@ export type BidInput = {
 };
 
 // Builds a bid's lines and not-quoted lines from its rows.
-export function bidLinesOf(rows: { category: CostCategory; amount_net: number | string; line_status?: string | null }[]): Pick<BidInput, "lines" | "notQuoted"> {
+export function bidLinesOf(all: { category: CostCategory; amount_net: number | string; line_status?: string | null; detail?: BidSubLine[] | null }[]): Pick<BidInput, "lines" | "notQuoted"> {
   const lines: Partial<Record<CostCategory, number>> = {};
   const notQuoted: Partial<Record<CostCategory, "excluded" | "separate">> = {};
-  for (const r of rows) {
+  for (const r of splitSections(all.map((x) => ({ ...x, detail: x.detail ?? null })) as Pick<BidLineRow, "category" | "amount_net" | "detail" | "line_status">[])) {
     if (r.line_status === "excluded" || r.line_status === "separate") notQuoted[r.category] = r.line_status;
     else lines[r.category] = Number(r.amount_net);
   }
@@ -211,7 +189,7 @@ export function compareBids(
     const feePct = direct > 0 ? fee / direct : null;
     const contingencyPct = direct > 0 ? contingency / direct : null;
     if (feePct != null && feePct > THRESHOLDS.productionFee) {
-      flags.push({ kind: "fee_high", category: "production_fee", text: `Production fee is ${pct(feePct)} of direct costs.` });
+      flags.push({ kind: "fee_high", category: "production_fee", text: `Profit and markup is ${pct(feePct)} of direct costs.` });
     }
     if (contingencyPct != null && contingencyPct > THRESHOLDS.contingency) {
       flags.push({ kind: "contingency_high", category: "contingency", text: `Contingency is ${pct(contingencyPct)} of direct costs.` });
@@ -268,6 +246,16 @@ export function bottomLine(
   };
 }
 
+// The lines of a section once a follow-up is added to it. A side that only has
+// a section total comes in as one line, so the lines still add up.
+type WithDetail = { amount_net: number; detail?: BidSubLine[] | null };
+function joinDetail(a: WithDetail, b: WithDetail): BidSubLine[] | null | undefined {
+  if (a.detail === undefined && b.detail === undefined) return undefined;
+  if (!a.detail?.length && !b.detail?.length) return null;
+  const lines = (x: WithDetail) => (x.detail?.length ? x.detail : Number(x.amount_net) > 0 ? [{ label: "Not broken down", qty: 1, rate: Number(x.amount_net) }] : []);
+  return [...lines(a), ...lines(b)].filter((d) => lineAmount(d) !== 0);
+}
+
 // Follow-up bids add to the main bid they follow. For totals, fold their
 // lines into the main bid's lines (declined follow-ups don't count) and drop
 // them from the list so they never compete as an option of their own.
@@ -285,7 +273,8 @@ export function foldFollowUps<B extends { id: string; kind?: string | null; foll
     const amount = Number(prev?.amount_net ?? 0) + Number(l.amount_net);
     // A line priced anywhere counts as quoted.
     const status = amount > 0 ? "quoted" : ((l as { line_status?: string }).line_status ?? (prev as { line_status?: string } | undefined)?.line_status);
-    merged.set(key, { ...l, bid_id: bidId, amount_net: amount, ...(status ? { line_status: status } : {}) });
+    const detail = prev ? joinDetail(prev, l) : undefined;
+    merged.set(key, { ...l, bid_id: bidId, amount_net: amount, ...(status ? { line_status: status } : {}), ...(detail !== undefined ? { detail } : {}) });
   }
   return { bids: bids.filter((b) => b.kind !== "follow_up"), lines: [...merged.values()] };
 }
